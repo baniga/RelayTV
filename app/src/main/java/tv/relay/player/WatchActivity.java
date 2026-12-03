@@ -253,6 +253,7 @@ public final class WatchActivity extends Activity {
                 });
             }
         };
+        PlaybackSources.start(this,player,options,index,session,cursor);
         player.addListener(listener);player.setPlayWhenReady(autoPlay);player.prepare();
     }
     private androidx.media3.exoplayer.source.MediaSource mediaSource(Bundle option,boolean isLive,boolean fallback){
@@ -278,6 +279,7 @@ public final class WatchActivity extends Activity {
     }
     private void advance(){
         if(!active||player==null||index+1>=options.size())return;
+        PlaybackSources.advance(this,player);
         long absolute=origin()*1000+Math.max(position,player.getCurrentPosition());index++;position=live?0:Math.max(0,absolute-origin()*1000);playOption();
     }
     @Override protected void onStart(){
@@ -327,6 +329,7 @@ public final class WatchActivity extends Activity {
         return p!=null&&p.start>0&&p.start<now&&channel().days>0&&p.start>=now-channel().days*86400L;
     }
     private void readFromPlayback(){
+        if(failed && PlaybackSources.available(this)){PlaybackSources.show(this);return;}
         discardSeek();requestedTime=viewedTime();Program p=viewedProgram(requestedTime);
         LiveSession.Guide guide=session.guides.get(channel());
         if(p!=null&&!p.summary.isEmpty()||guide!=null&&guide.fresh()){showPlaybackSynopsis(p);return;}
@@ -354,6 +357,10 @@ public final class WatchActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         if(!active)return super.dispatchKeyEvent(event);
         int k=event.getKeyCode();boolean down=event.getAction()==KeyEvent.ACTION_DOWN;
+        if(k==KeyEvent.KEYCODE_MENU && PlaybackSources.available(this)){
+            if(!down && !event.isCanceled())PlaybackSources.show(this);
+            return true;
+        }
         boolean center=k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER;
         if(center&&swallowCenterUp){
             if(!down)swallowCenterUp=false;return true;

@@ -1,0 +1,183 @@
+package tv.relay.player;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.HttpDataSource;
+import java.lang.ref.WeakReference;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
+import java.util.WeakHashMap;
+
+/** Playback diagnostics stay on the TV. Record only outcomes exposed by the active player. */
+final class PlaybackSources {
+    private static final WeakHashMap<Activity, PlaybackSources> screens = new WeakHashMap<>();
+    private WeakReference<Player> player = new WeakReference<>(null);
+    private WeakReference<TextView> report = new WeakReference<>(null);
+    private Player.Listener listener;
+    private ArrayList<Bundle> options;
+    private int current;
+    private String playlist, channel;
+
+    static boolean available(Context context) { return screens.containsKey(context); }
+
+    static String label(String value) {
+        if (value == null || value.contains("://") || value.contains("/") || value.contains("?") ||
+                value.contains("@") || value.contains("=")) return "";
+        String clean = value.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").trim();
+        return clean.substring(0, Math.min(96, clean.length()));
+    }
+
+    static void describe(Bundle option, Catalog.Item item) {
+        option.putString("feedName", label(item.name));
+        option.putString("feedGroup", label(item.group));
+        try {
+            String host = new URI(item.url).getHost();
+            if (host != null) option.putString("feedHost", host);
+        } catch (URISyntaxException ignored) { /* Custom providers may supply non-URI source identifiers. */ }
+        if (item.id.matches("[0-9]{1,16}")) option.putString("feedId", item.id);
+        else if (item.id.isEmpty()) {
+            String anchor = Channels.anchor(item);
+            if (anchor.startsWith("m/") && anchor.length() >= 10) option.putString("feedId", anchor.substring(2, 10));
+        }
+        option.putInt("feedArchiveDays", Catalog.hasArchive(item) ? item.days : 0);
+    }
+
+    static void start(Activity host, Player next, ArrayList<Bundle> options, int index, LiveSession session, int cursor) {
+        if (next == null || options == null || index < 0 || index >= options.size()) return;
+        PlaybackSources trace = screens.get(host);
+        if (trace == null) { trace = new PlaybackSources(); screens.put(host, trace); }
+        trace.channel = session != null && cursor >= 0 && cursor < session.channels.size()
+                ? label(session.channels.get(cursor).name()) : label(host.getIntent().getStringExtra("title"));
+        trace.playlist = session == null ? "" : label(session.provider.source.name);
+        trace.observe(next, options, index);
+    }
+
+    private void observe(Player next, ArrayList<Bundle> entries, int index) {
+        Player previous = player.get();
+        if (previous != null && listener != null) previous.removeListener(listener);
+        options = entries;
+        current = index;
+        player = new WeakReference<>(next);
+        Bundle feed = entries.get(index);
+        feed.putInt("feedAttempts", feed.getInt("feedAttempts") + 1);
+        feed.putString("feedState", "מתחבר");
+        listener = new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int state) {
+                if (listener != this) return;
+                if (state == Player.STATE_READY) feed.putString("feedState", "מוכן לניגון");
+                else if (state == Player.STATE_BUFFERING) feed.putString("feedState", "ממתין לנתונים");
+                else if (state == Player.STATE_ENDED) feed.putString("feedState", "השידור הסתיים");
+                refresh();
+            }
+            @Override public void onIsPlayingChanged(boolean playing) {
+                if (listener != this) return;
+                if (playing) feed.putString("feedState", "מתנגן");
+                else if ("מתנגן".equals(feed.getString("feedState"))) feed.putString("feedState", "הניגון נעצר");
+                refresh();
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                if (listener == this) fail(feed, reason(error));
+            }
+        };
+        next.addListener(listener);
+        refresh();
+    }
+
+    static String reason(PlaybackException error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof HttpDataSource.InvalidResponseCodeException) {
+                int code = ((HttpDataSource.InvalidResponseCodeException)t).responseCode;
+                String detail;
+                switch (code) {
+                    case 401: detail = "נדרש אימות"; break;
+                    case 403: detail = "הגישה נדחתה"; break;
+                    case 404: case 410: detail = "המשאב אינו זמין בכתובת שסיפק המקור"; break;
+                    case 429: detail = "השרת הגביל את מספר הבקשות"; break;
+                    default: detail = "השרת החזיר שגיאה";
+                }
+                return "HTTP " + code + " · " + detail;
+            }
+            if (t instanceof UnknownHostException) return "לא ניתן לאתר את השרת (DNS)";
+            if (t instanceof SocketTimeoutException) return "פג הזמן להמתנה לתשובת השרת";
+        }
+        return "שגיאת נגן · " + error.getErrorCodeName();
+    }
+
+    private void fail(Bundle feed, String why) {
+        feed.putString("feedState", "נכשל");
+        feed.putString("feedFailure", why);
+        feed.putLong("feedFailureAt", System.currentTimeMillis());
+        refresh();
+    }
+
+    static void advance(Activity host, Player player) {
+        PlaybackSources trace = screens.get(host);
+        if (trace == null || player == null || trace.current + 1 >= trace.options.size()) return;
+        Bundle feed = trace.options.get(trace.current);
+        if (!"נכשל".equals(feed.getString("feedState"))) {
+            PlaybackException error = player.getPlayerError();
+            trace.fail(feed, error != null ? reason(error) : player.getPlaybackState() == Player.STATE_ENDED
+                    ? "השידור החי הסתיים במקור" : "הנגן המתין לנתונים במשך 22 שניות");
+        }
+        Toast.makeText(host, "מקור " + (trace.current + 1) + " · " + feed.getString("feedFailure")
+                + "\nעובר למקור " + (trace.current + 2) + " מתוך " + trace.options.size(), Toast.LENGTH_SHORT).show();
+    }
+
+    static void show(Activity host) {
+        PlaybackSources trace = screens.get(host);
+        if (trace == null) return;
+        TextView body = new TextView(host);
+        body.setGravity(Gravity.RIGHT); body.setTextDirection(View.TEXT_DIRECTION_RTL);
+        body.setTextSize(17); body.setTextIsSelectable(false);
+        int pad = Math.round(20 * host.getResources().getDisplayMetrics().density);
+        body.setPadding(pad, pad / 2, pad, pad);
+        ScrollView scroll = new ScrollView(host); scroll.addView(body); scroll.setFocusable(true);
+        AlertDialog dialog = new AlertDialog.Builder(host).setTitle("מקורות השידור המתנגן")
+                .setView(scroll).setNegativeButton("סגירה", null).create();
+        trace.report = new WeakReference<>(body);
+        trace.refresh();
+        dialog.setOnDismissListener(d -> { if (trace.report.get() == body) trace.report.clear(); });
+        dialog.show(); scroll.requestFocus();
+    }
+
+    private void refresh() {
+        TextView view = report.get();
+        if (view == null) return;
+        StringBuilder text = new StringBuilder(channel);
+        if (!playlist.isEmpty()) text.append("\nרשימה: ").append(playlist);
+        SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
+        for (int i = 0; i < options.size(); i++) {
+            Bundle feed = options.get(i);
+            text.append("\n\nמקור ").append(i + 1);
+            if (i == current) text.append(" · נבחר כעת");
+            text.append(" · ").append(feed.getString("feedState", "טרם נוסה"));
+            String name = feed.getString("feedName", ""), group = feed.getString("feedGroup", "");
+            if (!name.isEmpty()) text.append("\n").append(name);
+            if (!group.isEmpty()) text.append(" · ").append(group);
+            String host = feed.getString("feedHost", ""), id = feed.getString("feedId", "");
+            if (!host.isEmpty()) text.append("\nשרת: ").append(host);
+            if (!id.isEmpty()) text.append(" · מזהה: ").append(id);
+            if (feed.getInt("feedAttempts") > 1) text.append(" · ניסיונות: ").append(feed.getInt("feedAttempts"));
+            int days = feed.getInt("feedArchiveDays");
+            if (days > 0) text.append(" · ארכיון: ").append(days).append(" ימים");
+            if (feed.containsKey("feedFailure")) text.append("\nכשל אחרון ")
+                    .append(clock.format(new Date(feed.getLong("feedFailureAt")))).append(" · ").append(feed.getString("feedFailure"));
+        }
+        view.setText(text.toString().trim());
+    }
+}

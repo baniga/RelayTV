@@ -129,10 +129,10 @@ final class Catalog {
                 item.guideName=val(a,"tvg-name","");item.country=val(a,"tvg-country","");
                 item.language=val(a,"tvg-language","");item.shift=val(a,"tvg-shift","");
                 item.tvg=val(a,"tvg-id","");item.group=val(a,"group-title",OTHER);
-                item.mode=val(a,"catchup","").toLowerCase(Locale.ROOT);item.template=val(a,"catchup-source","");
-                item.days=integer(val(a,"catchup-days",val(a,"timeshift","")),0);
+                item.mode=val(a,"catchup",val(a,"catchup-type","")).toLowerCase(Locale.ROOT);item.template=val(a,"catchup-source","");
+                item.days=integer(val(a,"catchup-days",val(a,"timeshift",val(a,"tvg-rec",""))),0);
                 if(item.mode.isEmpty()&&a.containsKey("timeshift"))item.mode="shift";
-                if(item.days<=0&&(!item.template.isEmpty()||!item.mode.isEmpty()))item.days=3;
+                if(item.days<=0&&!a.containsKey("catchup-days")&&!a.containsKey("timeshift")&&!a.containsKey("tvg-rec")&&(!item.template.isEmpty()||!item.mode.isEmpty()))item.days=3;
             }else if(line.startsWith("#EXTGRP:"))item.group=line.substring(8).trim();
             else if(line.startsWith("#EXTVLCOPT:http-user-agent="))item.headers.put("User-Agent",line.substring(line.indexOf('=')+1));
             else if(line.startsWith("#EXTVLCOPT:http-referrer="))item.headers.put("Referer",line.substring(line.indexOf('=')+1));

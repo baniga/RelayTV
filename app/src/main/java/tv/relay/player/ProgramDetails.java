@@ -52,6 +52,11 @@ final class ProgramDetails {
             box.addView(choices,new LinearLayout.LayoutParams(-2,-2));
             choices.setOnClickListener(v->{d.dismiss();action.run();});
         }
+        if(ctx instanceof android.app.Activity && PlaybackSources.available(ctx)){
+            Button sources=new Button(ctx);sources.setText("מקורות השידור המתנגן");
+            box.addView(sources,new LinearLayout.LayoutParams(-2,-2));
+            sources.setOnClickListener(v->{d.dismiss();PlaybackSources.show((android.app.Activity)ctx);});
+        }
         String controls=(replay==null?"":"לחיצה ארוכה על OK לצפייה חוזרת   ·   ")+"חזרה לסגירה";
         TextView hint=line(box,controls,13,0xffc7bed0,false);hint.setPadding(0,dp(ctx,9),0,0);
         d.setContentView(box);Window w=d.getWindow();w.setBackgroundDrawable(new ColorDrawable(0x00000000));

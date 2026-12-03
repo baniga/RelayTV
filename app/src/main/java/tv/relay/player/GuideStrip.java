@@ -130,7 +130,7 @@ final class GuideStrip extends LinearLayout {
         boolean meter=selected==current&&!unnamed;
         progress.setVisibility(meter?VISIBLE:GONE);
         if(meter)progress.setProgress((int)Math.min(1000,Math.max(0,(System.currentTimeMillis()/1000-p.start)*1000/Math.max(1,p.end-p.start))));
-        String action=failed&&onCurrent()?"ניסיון נוסף ב־OK":canReplay()?"OK ארוך לצפייה חוזרת":"";
+        String action=failed&&onCurrent()?"OK לפרטי המקורות · OK ארוך לניסיון נוסף":canReplay()?"OK ארוך לצפייה חוזרת":"";
         if(!browsing&&!failed){keys.setText(channel.days>0?"◀ ▶  הזזה בזמן     ·     OK  תקציר     ·     ↑ ↓  ערוצים":"OK  תקציר     ·     ↑ ↓  ערוצים");return;}
         keys.setText((action.isEmpty()?"":action+"     ·     ")+"OK לתקציר    ·    ימינה לקודמת    ·    שמאלה לבאה");
     }

@@ -35,6 +35,7 @@ final class LiveSession {
     static Bundle option(Item i,String url){
         Bundle entry=new Bundle(),headers=new Bundle();
         for(Map.Entry<String,String> h:i.headers.entrySet())headers.putString(h.getKey(),h.getValue());
+        PlaybackSources.describe(entry,i);
         entry.putString("url",url);entry.putBundle("headers",headers);return entry;
     }
     ArrayList<Bundle> options(Channel channel,Program program){

@@ -6,9 +6,13 @@ Relay TV is a free Android TV player with a Hebrew, remote-first interface. Brin
 
 Download the signed public APK from **Releases**, open it on your Android TV and choose **הגדרות → מקורות ופלייליסטים** to add your source. The public application ID is `tv.relay.player.community`. It can coexist with the personal test editions. Android 6.0 (API 23) or later is required. Telegram sign-in requires Android 8.0 (API 26) or later. In **הגדרות → חיבורי קטלוג ו־Telegram**, choose **התחברות ל־Telegram**. Enter your phone number or scan the pairing QR code from Telegram on your phone. Complete any verification Telegram requests. Your session is saved on the TV.
 
+## Use Relay TV as the TV home screen
+
+Open **הגדרות → מסך הבית של הטלוויזיה → הגדרת Relay TV כמסך הבית** and confirm the choice in Android. Press Home to return to Relay TV. The same menu opens other installed TV apps, device settings, and the system home-app selector to restore your previous launcher. Availability of the system selector depends on the device.
+
 ## Watch and browse
 
-* Live channels are grouped across compatible duplicate feeds. Playback can use an alternate source when a feed fails. Schedules and catch-up availability depend on the provider.
+* Live channels are grouped across compatible duplicate feeds. Playback prioritizes feeds with an archive and can switch to an alternate feed after a failure. Press Menu during playback, or open programme details and choose **מקורות השידור המתנגן**, to see the playlist, original feed labels, current source and the latest reported failure per source for this playback. Schedules and catch-up availability depend on the provider.
 * During live TV, press Up or Down to open the channel list and the highlighted channel's guide together. Highlighting a channel keeps the current stream playing. Press OK on a channel to tune.
 * In the guide, Right moves to the previous programme and Left to the next. Short OK on a browsed programme opens details. Hold OK on an eligible past programme to start its replay. Back returns to the stream. Outside the guide the horizontal arrows control seeking.
 * Choose up to three countries or categories per source under **הגדרות → עדיפות במדריך השידורים**. The first choice is the highest priority. Cached listings cover up to seven days before and after the current time, subject to the source. A shared XMLTV feed can require one complete download per refresh. The parser stores only matching programmes. On-demand viewing is available for other channels.

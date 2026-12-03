@@ -1,5 +1,11 @@
 # Release history
 
+## 1.13.0
+
+* Open playback source diagnostics from the programme details or the remote Menu key during playback. See the selected playlist, the available feed order and each feed’s last observed failure. A brief notification identifies automatic fallback.
+
+* The TV Home role can be selected in Settings on supported devices. Home returns to Relay TV, with access to TV apps and device settings. M3U imports recognize playlist-wide catchup-type and explicit zero archive days.
+
 ## 1.12.2
 
 * The Hebrew navigation menu opens on the right. Use Left to move to content and Right to return from its nearest edge.

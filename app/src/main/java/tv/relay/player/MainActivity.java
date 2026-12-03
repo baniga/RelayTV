@@ -50,6 +50,11 @@ public final class MainActivity extends Activity {
         if(!sources.isEmpty())provider=new Provider(this,sources.get(selected));
         hebrew=new HebrewText(this);layout();home();
     }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
+    }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private TextView label(String t,float size,int color){
         TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(color);v.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
