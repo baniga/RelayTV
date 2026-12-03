@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-sdk xmlns:tools="http://schemas.android.com/tools" tools:overrideLibrary="io.github.tdlibandroid.core"/>
-    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/><uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
@@ -12,6 +12,8 @@
     <application android:name="tv.relay.transit.TransitApp" android:label="Relay TV" android:icon="@drawable/icon" android:banner="@drawable/banner"
         android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:enableOnBackInvokedCallback="false"
         android:supportsRtl="true" android:usesCleartextTraffic="true">
+        <provider android:name="tv.relay.transit.UpdateApkProvider" android:authorities="${applicationId}.updateapk" android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name="tv.relay.transit.UpdateActivity" android:exported="false" android:screenOrientation="landscape"/>
         <activity android:name="tv.relay.transit.TransitSettings" android:exported="false" android:screenOrientation="landscape"/>
         <activity android:name=".DiscoveryActivity" android:exported="false" android:screenOrientation="landscape"/>
         <activity android:name=".WatchActivity" android:exported="false" android:screenOrientation="landscape"/>

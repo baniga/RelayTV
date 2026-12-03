@@ -82,7 +82,7 @@ public final class WatchActivity extends Activity {
         String token=getIntent().getStringExtra("session");
         if(token!=null&&LiveSession.current!=null&&token.equals(LiveSession.current.token))session=LiveSession.current;
         FrameLayout root=new FrameLayout(this);surface=new PlayerView(this);
-        surface.setShowBuffering(token==null?PlayerView.SHOW_BUFFERING_WHEN_PLAYING:PlayerView.SHOW_BUFFERING_NEVER);surface.setKeepContentOnPlayerReset(true);
+        surface.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);surface.setKeepContentOnPlayerReset(true);
         surface.setControllerShowTimeoutMs(4000);surface.setShowSubtitleButton(true);root.addView(surface);
         strip=new GuideStrip(this);root.addView(strip,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));strip.close();
         filmstrip=new SeekFilmstrip(this,new SeekFilmstrip.Source(){
@@ -221,11 +221,29 @@ public final class WatchActivity extends Activity {
         if(!select(new Program(name,target,ReplayTime.windowEnd(target,now),null),false))return false;
         continuous=true;return true;
     }
+    boolean waitingForLiveVideo(Player attempt) {
+        return active && live && !failed && session!=null && player==attempt && player.getPlayWhenReady()
+                && pendingTime<0 && !isFinishing() && !isDestroyed();
+    }
+    void recoverLiveVideo(Player attempt,String why) {
+        if(!waitingForLiveVideo(attempt))return;
+        PlaybackSources.videoFailure(this,why);
+        if(index+1<options.size()){advance();return;}
+        Bundle feed=options.get(index);
+        if(!feed.getBoolean("retriedLivePicture")) {
+            feed.putBoolean("retriedLivePicture",true);
+            Toast.makeText(this,"טרם התקבלה תמונה. מתחבר מחדש לשידור החי…",Toast.LENGTH_SHORT).show();
+            playOption();return;
+        }
+        player.stop();failed=true;strip.error(true);
+        Toast.makeText(this,why,Toast.LENGTH_LONG).show();
+        feed.remove("retriedLivePicture");
+    }
     private void detachListener(){if(player!=null&&listener!=null){player.removeListener(listener);listener=null;}}
     private void playOption(){
         if(!active||player==null)return;
         timer.removeCallbacks(stalled);detachListener();failed=false;if(session!=null)strip.error(false);
-        player.setMediaSource(mediaSource(options.get(index),live,index+1<options.size()),position);
+        player.setMediaSource(mediaSource(options.get(index),live,index+1<options.size()),live ? C.TIME_UNSET : position);
         listener=new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
                 if(listener!=this)return;

@@ -41,3 +41,7 @@ Relay TV's original code is source-available. The license grants free use and sh
 ## Releases
 
 See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The public release contains no channel subscriptions, personal playlists or user sessions.
+
+## Update on the TV
+
+Open **הגדרות → עדכון גרסה**. The player checks the latest stable GitHub Release for its edition. Select **הורדת העדכון**. Android may ask once to allow installations from Relay TV, then asks you to confirm the package update. Your playlists and settings stay in place. The Community APK checks the public repository anonymously.

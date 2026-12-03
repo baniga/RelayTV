@@ -29,6 +29,12 @@ final class PlaybackSources {
     private WeakReference<Player> player = new WeakReference<>(null);
     private WeakReference<TextView> report = new WeakReference<>(null);
     private Player.Listener listener;
+    private final android.os.Handler timeout=new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable firstFrameDeadline;
+    private void cancelDeadline(){
+        if(firstFrameDeadline!=null)timeout.removeCallbacks(firstFrameDeadline);
+        firstFrameDeadline=null;
+    }
     private ArrayList<Bundle> options;
     private int current;
     private String playlist, channel;
@@ -65,9 +71,22 @@ final class PlaybackSources {
                 ? label(session.channels.get(cursor).name()) : label(host.getIntent().getStringExtra("title"));
         trace.playlist = session == null ? "" : label(session.provider.source.name);
         trace.observe(next, options, index);
+        if(host instanceof WatchActivity && session!=null) {
+            WatchActivity watch=(WatchActivity)host;
+            final PlaybackSources current=trace;
+            trace.firstFrameDeadline=()->{
+                if(!watch.waitingForLiveVideo(next)||next.getPlayerError()!=null)return;
+                androidx.media3.common.Tracks tracks=next.getCurrentTracks();
+                if(next.isPlaying() && tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO)
+                        && !tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO))return;
+                watch.recoverLiveVideo(next,"לא התקבלה תמונת וידאו מהמקור בתוך 22 שניות");
+            };
+            current.timeout.postDelayed(current.firstFrameDeadline,22000);
+        }
     }
 
     private void observe(Player next, ArrayList<Bundle> entries, int index) {
+        cancelDeadline();
         Player previous = player.get();
         if (previous != null && listener != null) previous.removeListener(listener);
         options = entries;
@@ -77,6 +96,9 @@ final class PlaybackSources {
         feed.putInt("feedAttempts", feed.getInt("feedAttempts") + 1);
         feed.putString("feedState", "מתחבר");
         listener = new Player.Listener() {
+            @Override public void onRenderedFirstFrame(){
+                if(listener==this){cancelDeadline();feed.remove("retriedLivePicture");}
+            }
             @Override public void onPlaybackStateChanged(int state) {
                 if (listener != this) return;
                 if (state == Player.STATE_READY) feed.putString("feedState", "מוכן לניגון");
@@ -91,7 +113,7 @@ final class PlaybackSources {
                 refresh();
             }
             @Override public void onPlayerError(PlaybackException error) {
-                if (listener == this) fail(feed, reason(error));
+                if (listener == this) {cancelDeadline();fail(feed, reason(error));}
             }
         };
         next.addListener(listener);
@@ -123,6 +145,11 @@ final class PlaybackSources {
         feed.putString("feedFailure", why);
         feed.putLong("feedFailureAt", System.currentTimeMillis());
         refresh();
+    }
+
+    static void videoFailure(Activity host,String why){
+        PlaybackSources trace=screens.get(host);
+        if(trace!=null)trace.fail(trace.options.get(trace.current),why);
     }
 
     static void advance(Activity host, Player player) {

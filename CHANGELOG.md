@@ -1,5 +1,10 @@
 # Release history
 
+## 1.14.0
+
+* Check GitHub Releases and install a signed update from TV settings. Verify the edition, signing certificate, version and published asset digest before handing the package to Android.
+* Start live channels at the live position advertised by the stream. Display buffering and recover when a live source never renders its first video frame.
+
 ## 1.13.0
 
 * Open playback source diagnostics from the programme details or the remote Menu key during playback. See the selected playlist, the available feed order and each feed’s last observed failure. A brief notification identifies automatic fallback.
