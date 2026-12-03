@@ -1,0 +1,10 @@
+Relay TV Source-Available and Free Use License, version 1.0
+Copyright 2026 Relay TV project rights holders.
+
+You may download, install, run and retain unmodified official releases, free of charge. You may give others an exact, unmodified official APK without charging for it, with its notices intact. You may view the project source and reproduce it as needed to inspect it or build an unmodified copy for your own use. You may use the viewing and forking functionality granted to users of a public repository by GitHub's applicable Terms of Service.
+
+The rights holders reserve all other rights in their original material. This license grants no permission to modify that material, distribute modified copies, publish derivative versions, relicense the material or use the project's name to imply endorsement. Additional permission may be requested through the repository. Rights granted by applicable mandatory law, and rights in third-party material under its own terms, remain available. No exclusive claim is made to third-party data, media, logos, software or material outside copyright protection.
+
+You are responsible for choosing lawful sources and obtaining permissions for your own content and use. A software license does not grant access rights to any programme, channel, catalogue or third-party service.
+
+The software is provided as available, without voluntary warranties of accuracy, uninterrupted availability, fitness for a particular purpose, or compatibility with any particular service. Transit and programme schedules, location estimates and playback availability can change. To the extent allowed by applicable law, the rights holders exclude liability for loss or damage resulting from use of the software, including loss of data or interruption of service. These exclusions do not apply to liability which cannot lawfully be limited or excluded, including mandatory consumer rights and, where applicable, personal injury, intent, gross negligence or mandatory product liability. No term limits a person's right to seek a lawful remedy. If one term is unenforceable the remaining terms continue to the extent permitted by law.

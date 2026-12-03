@@ -1,0 +1,7 @@
+SELECT DISTINCT ?imdb ?he ?en ?links WHERE {
+ ?work wdt:P495 wd:Q801; wdt:P345 ?imdb; wdt:P31 ?class .
+ ?class wdt:P279* wd:Q11424 .
+ ?work wikibase:sitelinks ?links .
+ OPTIONAL { ?work rdfs:label ?he FILTER(LANG(?he)="he") }
+ OPTIONAL { ?work rdfs:label ?en FILTER(LANG(?en)="en") }
+}

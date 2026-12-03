@@ -1,0 +1,9 @@
+# Privacy and network services
+
+The public release starts with an empty source list. Playlist addresses, account settings, cached programme listings and selected priorities are stored in the application's private storage. A provider URL may itself contain credentials. Adding a source contacts that provider. An HTTP-only source sends its requests without transport encryption. Android's Clear storage function erases the app's local data. Removing a source in Settings removes its associated catalogue through the player.
+
+Transit uses foreground Android location permission. A manually selected place overrides device detection. If enabled and permitted, the app requests a device fix, may reuse a previous fix and may contact ipwho.is over HTTPS to estimate a city from the device's public IP. An IP estimate can identify a different area, particularly with a VPN. Manual place search can send the typed query to Photon or the Android geocoder. Departure requests contact Wiener Linien or the relevant public transit feed. Turn transit off in Settings to stop transit lookups. Android system settings control location permission. Device location, manual selections and recent places are stored locally. The app does not operate a central location database.
+
+The discovery catalogue contacts third-party services, including TVmaze, Wikidata, Wikipedia, Cinemeta, artwork hosts and, if configured, TMDB. Providers see ordinary network request details including the client's IP address. ML Kit can request translation models and may send service diagnostics under Google's terms. Optional Telegram login and searches use Telegram's API and TDLib. The Telegram session belongs to the individual device account. Use the account settings to sign out or Telegram's device controls to revoke a session.
+
+Direct project questions to the repository's owner through GitHub. Avoid posting playlists, device coordinates, login codes or credentials in public issues.

@@ -1,2 +1,39 @@
-# RelayTV
-Android TV player for M3U and Xtream Codes playlists with channel consolidation, a programme guide and catch-up playback.
+# Relay TV
+
+Relay TV is a free Android TV player with a Hebrew, remote-first interface. Bring your own authorized M3U playlist, file or Xtream Codes account.
+
+## Install
+
+Download the signed public APK from **Releases**, open it on your Android TV and choose **הגדרות → מקורות ופלייליסטים** to add your source. The public application ID is `tv.relay.player.community`. It can coexist with the personal test editions. Android 6.0 (API 23) or later is required. Telegram integration requires a compatible device and a configured Telegram client.
+
+## Watch and browse
+
+* Live channels are grouped across compatible duplicate feeds. Playback can use an alternate source when a feed fails. Schedules and catch-up availability depend on the provider.
+* During live TV, press Up or Down to open the channel list and the highlighted channel's guide together. Highlighting a channel keeps the current stream playing. Press OK on a channel to tune.
+* In the guide, Right moves to the previous programme and Left to the next. Short OK on a browsed programme opens details. Hold OK on an eligible past programme to start its replay. Back returns to the stream. Outside the guide the horizontal arrows control seeking.
+* Choose up to three countries or categories per source under **הגדרות → עדיפות במדריך השידורים**. The first choice is the highest priority. Cached listings cover up to seven days before and after the current time, subject to the source. A shared XMLTV feed can require one complete download per refresh. The parser stores only matching programmes. On-demand viewing is available for other channels.
+* Movies, series, episodes, discovery and Telegram are separate from live TV. The public build contains no preconfigured playlist or Telegram application credentials.
+
+## Transit
+
+**הגדרות → תחבורה קרובה** controls location, position, size, type and colour. Android requests foreground location permission when automatic location is first used. A manual place overrides it. IP fallback estimates a city and can be inaccurate for nearby departures. In corner mode stations rotate. In edge mode the display shows the nearby stations together and reserves space for the video and player controls. Transit data and local charts depend on operator coverage.
+
+## Build and verification
+
+Install JDK 17 and Android SDK platform 35 with Build Tools 35.0.0. Point `ANDROID_HOME` at the SDK. With the included Gradle wrapper, run:
+
+```sh
+./gradlew testDebugUnitTest assembleRelease
+```
+
+The unsigned APK is written to `app/build/outputs/apk/release/`. Sign it using Android Build Tools before installing. Maintainers keep signing keys outside this repository. An optional Telegram-enabled private build reads `RELAY_TELEGRAM_API_ID` and `RELAY_TELEGRAM_API_HASH` during compilation. Client credentials included in any distributed binary can be extracted from it.
+
+The code is under `app/src/main/java/tv/relay/player` and `app/src/main/java/tv/relay/transit`. Bundled public transit indices and the legal notices included in the APK are under `app/src/main/assets`. Unit tests are in `app/src/test`.
+
+## License and privacy
+
+Relay TV's original code is source-available. The license grants free use and sharing of unmodified official releases. GitHub-hosted forks are permitted under GitHub's terms. Additional permissions for modifications or derivative distribution require the rights holder's agreement, subject to mandatory law. Read [LICENSE.txt](LICENSE.txt), [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Third-party licenses remain applicable to their respective components.
+
+## Releases
+
+See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The public release contains no channel subscriptions, personal playlists, user sessions or embedded Telegram developer credentials.
