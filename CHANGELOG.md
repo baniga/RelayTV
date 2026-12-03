@@ -1,5 +1,9 @@
 # Release history
 
+## 1.12.1
+
+* The signed Community APK includes Relay TV’s Telegram application registration. Choose **התחברות ל־Telegram** to sign in on the TV with your own account. Existing Community installations can update in place.
+
 ## 1.12.0
 
 * Unified settings in the left navigation. Sources, account connections, EPG priorities, transit and legal information are accessible from one place.

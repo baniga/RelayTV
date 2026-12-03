@@ -18,8 +18,8 @@ final class TelegramAccount {
     private long revision;
     boolean hasCredentials(){return !credentials().isEmpty();}
     private String credentials(){
-        String entered=new DiscoveryKeys(app).get("telegram");
-        return entered.isEmpty()?BuildConfig.TELEGRAM_APP:entered;
+        if (!BuildConfig.TELEGRAM_APP.isEmpty()) return BuildConfig.TELEGRAM_APP;
+        return new DiscoveryKeys(app).get("telegram");
     }
     volatile TdApi.AuthorizationState state;
     volatile String problem = "";

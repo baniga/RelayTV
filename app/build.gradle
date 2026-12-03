@@ -1,6 +1,9 @@
 plugins { id 'com.android.application' }
 def telegramId = providers.environmentVariable("RELAY_TELEGRAM_API_ID").orElse("").get()
 def telegramHash = providers.environmentVariable("RELAY_TELEGRAM_API_HASH").orElse("").get()
+if (providers.gradleProperty("requireTelegramRegistration").orNull == "true" && (!telegramId || !telegramHash)) {
+    throw new GradleException("The official release requires the Relay TV Telegram application registration.")
+}
 if (telegramId || telegramHash) {
     if (!(telegramId ==~ /[1-9][0-9]{0,9}/) || !telegramId.isInteger() || !(telegramHash ==~ /(?i)[0-9a-f]{32}/)) {
         throw new GradleException("Configure both Relay TV Telegram application credentials.")
@@ -15,8 +18,8 @@ android {
         applicationId 'tv.relay.player.community'
         minSdk 23
         targetSdk 35
-        versionCode 26
-        versionName '1.12.0'
+        versionCode 27
+        versionName '1.12.1'
         buildConfigField 'String', 'TELEGRAM_APP', '"' + (telegramId ? telegramId + ':' + telegramHash : '') + '"'
     }
     compileOptions {

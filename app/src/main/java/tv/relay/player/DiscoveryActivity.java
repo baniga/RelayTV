@@ -253,7 +253,11 @@ public final class DiscoveryActivity extends Activity {
         p.note=hasKey?"הקטלוג הפעיל: TMDB":"הקטלוג הפעיל: Wikidata ו־Cinemeta";
         p.add("TMDB (אופציונלי)",hasKey?"עדכון מפתח":"בחירת TMDB כמקור קטלוג",()->tmdb(this::drawSettings));
         if(hasKey)p.add("מעבר לקטלוג ללא מפתח","Wikidata · Cinemeta",()->{keys.remove("tmdb");drawSettings();});
-        p.add("Telegram",telegram!=null&&telegram.ready()?"החשבון מחובר בטלוויזיה":"חיבור חשבון לצפייה",()->login(AuthRoute.ACCOUNT,null));push(p);
+        boolean connected = telegram != null && telegram.ready();
+        p.add(connected ? "חשבון Telegram" : "התחברות ל־Telegram",
+                connected ? "החשבון מחובר בטלוויזיה" : "באמצעות מספר טלפון או סריקת קוד",
+                () -> login(AuthRoute.ACCOUNT, null));
+        push(p);
     }
     private void drawSettings(){history.remove(history.size()-1);settings();}
     private void input(String title,String hint,boolean secret,Accept<String> done){
