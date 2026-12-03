@@ -165,7 +165,9 @@ final class PlaybackSources {
             Bundle feed = options.get(i);
             text.append("\n\nמקור ").append(i + 1);
             if (i == current) text.append(" · נבחר כעת");
-            text.append(" · ").append(feed.getString("feedState", "טרם נוסה"));
+            String state = feed.getString("feedState", "טרם נוסה");
+            if (i != current && feed.containsKey("feedFailure")) state = "נכשל";
+            text.append(" · ").append(state);
             String name = feed.getString("feedName", ""), group = feed.getString("feedGroup", "");
             if (!name.isEmpty()) text.append("\n").append(name);
             if (!group.isEmpty()) text.append(" · ").append(group);

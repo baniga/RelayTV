@@ -47,11 +47,20 @@ public final class TvHome {
                 } catch (ActivityNotFoundException | SecurityException ignored) { }
             }
         }
-        if (launch(activity, new Intent(Settings.ACTION_HOME_SETTINGS))) return;
+        if (openSelector(activity, Settings.ACTION_HOME_SETTINGS)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                openSelector(activity, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) return;
         new AlertDialog.Builder(activity).setTitle("בחירת מסך בית")
                 .setMessage("במכשיר הזה אפשר לבדוק בהגדרות המערכת אם קיימת בחירת אפליקציית בית. בחלק מהטלוויזיות היצרן מגביל את האפשרות.")
                 .setPositiveButton("הגדרות המכשיר", (d, w) -> launch(activity, new Intent(Settings.ACTION_SETTINGS)))
                 .setNegativeButton("חזרה", null).show();
+    }
+
+    private static boolean openSelector(Activity activity, String action) {
+        Intent intent = new Intent(action);
+        ResolveInfo target = activity.getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+        if (target == null || target.activityInfo == null || target.activityInfo.name.endsWith(".EmptyStubActivity")) return false;
+        return launch(activity, intent);
     }
 
     private static boolean launch(Activity activity, Intent intent) {
@@ -65,7 +74,7 @@ public final class TvHome {
         List<ResolveInfo> entries = new ArrayList<>(manager.queryIntentActivities(query, 0));
         java.util.Iterator<ResolveInfo> it = entries.iterator();
         while (it.hasNext()) if (activity.getPackageName().equals(it.next().activityInfo.packageName)) it.remove();
-        entries.sort(new ResolveInfo.DisplayNameComparator(manager));
+        java.util.Collections.sort(entries, new ResolveInfo.DisplayNameComparator(manager));
         CharSequence[] labels = new CharSequence[entries.size()];
         for (int i = 0; i < entries.size(); i++) labels[i] = entries.get(i).loadLabel(manager);
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("אפליקציות בטלוויזיה");
