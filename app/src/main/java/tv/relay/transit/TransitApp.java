@@ -22,8 +22,6 @@ public final class TransitApp extends Application implements Application.Activit
             if(a.isFinishing()||a.isDestroyed())return;tv.relay.player.PriorityGuide.home(a);
             ViewGroup root=a.findViewById(android.R.id.content);TextView brand=findBrand(root);
             if(brand==null)return;LinearLayout rail=(LinearLayout)brand.getParent();
-            LinearLayout shell=(LinearLayout)rail.getParent();
-            if(shell.indexOfChild(rail)>0){ViewGroup.LayoutParams lp=rail.getLayoutParams();shell.removeView(rail);shell.addView(rail,0,lp);}
             for(int i=0;i<rail.getChildCount();i++){
                 View v=rail.getChildAt(i);if(!(v instanceof TextView))continue;
                 TextView item=(TextView)v;if(!"מקורות".contentEquals(item.getText()))continue;

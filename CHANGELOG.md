@@ -1,5 +1,9 @@
 # Release history
 
+## 1.12.2
+
+* The Hebrew navigation menu opens on the right. Use Left to move to content and Right to return from its nearest edge.
+
 ## 1.12.1
 
 * The signed Community APK includes Relay TV’s Telegram application registration. Choose **התחברות ל־Telegram** to sign in on the TV with your own account. Existing Community installations can update in place.

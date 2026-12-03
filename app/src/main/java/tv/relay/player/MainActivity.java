@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
         states.addState(new int[]{},box(selection?PANEL:Color.TRANSPARENT,8));return states;
     }
     private void layout(){
-        LinearLayout shell=new LinearLayout(this);shell.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);shell.setBackgroundColor(BG);
+        LinearLayout shell=new LinearLayout(this);shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);shell.setBackgroundColor(BG);
         shell.setPadding(dp(32),dp(22),dp(32),dp(22));setContentView(shell);
         area=new LinearLayout(this);area.setOrientation(1);area.setPadding(0,0,dp(22),0);
         shell.addView(area,new LinearLayout.LayoutParams(0,-1,1));
@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
         });
         list.setOnFocusChangeListener((v,f)->list.invalidateViews());
         rail=new LinearLayout(this);rail.setOrientation(1);rail.setPadding(dp(6),dp(12),0,dp(8));
-        shell.addView(rail,new LinearLayout.LayoutParams(dp(160),-1));
+        shell.addView(rail,0,new LinearLayout.LayoutParams(dp(160),-1));
         TextView brand=label("Relay TV",21,MINT);brand.setSingleLine(true);bold(brand);brand.setGravity(Gravity.CENTER);rail.addView(brand);
         View gap=new View(this);rail.addView(gap,new LinearLayout.LayoutParams(1,dp(18)));
         nav("בית",R.drawable.nav_home,this::home);
