@@ -297,12 +297,12 @@ public final class WatchActivity extends Activity {
         if ("relaytg".equals(android.net.Uri.parse(url).getScheme())) transport=()->new TelegramMedia(this);
         DefaultMediaSourceFactory media=new DefaultMediaSourceFactory(transport);
         androidx.media3.exoplayer.hls.HlsMediaSource.Factory hls=null;
-        if(isLive && transport==http && androidx.media3.common.util.Util.inferContentType(android.net.Uri.parse(url))==C.CONTENT_TYPE_HLS) {
+        if((isLive || option.containsKey("origin")) && transport==http && androidx.media3.common.util.Util.inferContentType(android.net.Uri.parse(url))==C.CONTENT_TYPE_HLS) {
             hls=new androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
                     .setExtractorFactory(new androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(
                             androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,true));
         }
-        if(fallback) {
+        if(fallback || option.containsKey("origin")) {
             DefaultLoadErrorHandlingPolicy policy=new DefaultLoadErrorHandlingPolicy(){
             @Override public long getRetryDelayMsFor(LoadErrorInfo info){
                 if(info.exception instanceof HttpDataSource.InvalidResponseCodeException){

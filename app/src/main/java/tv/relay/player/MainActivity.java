@@ -378,7 +378,7 @@ public final class MainActivity extends Activity {
             }
             public void home(){MainActivity.this.home();}
         },index.stars);
-        browser.restoreScope(provider.source.browseMarket,provider.source.browseCategory,provider.source.browseFavorites);
+        
         page.browser=browser;stack.set(stack.size()-1,page);
         area.addView(browser,new LinearLayout.LayoutParams(-1,-1));draw();
     }
@@ -386,7 +386,7 @@ public final class MainActivity extends Activity {
         rememberGrid(browser);Page page=new Page("צפייה חוזרת","",rows());
         String label=!browser.category.isEmpty()?browser.market.shortLabel(browser.category):browser.market!=null?browser.market.label:
                 browser.favorites?"מועדפים":!browser.query.isEmpty()?browser.query:"כל הערוצים";
-        page.shelf=new ReplayShelf(this,provider,browser.visible,label,new ReplayShelf.Actions(){
+        page.shelf=new ReplayShelf(this,provider,browser.archiveChannels(),label,new ReplayShelf.Actions(){
             public void play(Channels.Channel c,Program pr){channelPlay(c,pr);}
             public void hours(Channels.Channel c){days(c);}
             public void back(){onBackPressed();}

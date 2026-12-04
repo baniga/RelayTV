@@ -1,5 +1,10 @@
 # Release history
 
+## 1.14.7
+
+* Live TV opens on the 16 most watched channels. Successful live tunes are counted once and kept across restarts and in-place updates. All channels, favorites and categories remain available.
+* Catch-up HLS accepts non-IDR frames and stops retrying denied archive requests. The player clears the previous picture and displays the provider error when all archive sources fail.
+
 ## 1.14.6
 
 * Recover a frozen live H.264 decoder inside the player and report the active decoder in the source menu. Live HLS also supports non-IDR I-frames. Frame cadence can still vary by stream and device.

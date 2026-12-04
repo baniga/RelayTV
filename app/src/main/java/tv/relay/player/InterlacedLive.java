@@ -150,6 +150,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                 int shown = stats == null ? 0 : stats.displayedPictures;
                 if (shown > lastFrames) {
                     lastPresentation = now;
+                    if(!feed.getBoolean("firstFrame"))PlaybackSources.rendered(host);
                     feed.putBoolean("firstFrame", true);
                     feed.putString("videoStage", "הוצגה תמונה");
                 }
@@ -209,6 +210,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                 sample.getPixels(pixels, 0, 24, 0, 0, 24, 16);
                 if (previousPixels != null && !Arrays.equals(previousPixels, pixels)) {
                     lastPresentation = SystemClock.elapsedRealtime();
+                    if(!feed.getBoolean("firstFrame"))PlaybackSources.rendered(host);
                     feed.putBoolean("firstFrame", true);
                     feed.putString("videoStage", "הוצגה תמונה");
                 }

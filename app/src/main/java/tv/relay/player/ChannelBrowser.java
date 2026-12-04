@@ -41,6 +41,7 @@ final class ChannelBrowser extends LinearLayout {
     String previousGroup="";boolean previousFavorites;
     String category="",query="";
     boolean favorites;
+    private boolean mostWatched=true, previousMostWatched;
     List<Channel> visible;
     private final BaseAdapter tiles,sections;
     private static final class Choice{
@@ -59,7 +60,7 @@ final class ChannelBrowser extends LinearLayout {
         FrameLayout shelf=new FrameLayout(ctx);left.addView(shelf,new LayoutParams(-1,0,1));
         grid=new GridView(ctx);grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);grid.setId(View.generateViewId());grid.setNumColumns(GridView.AUTO_FIT);grid.setColumnWidth(dp(145));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setHorizontalSpacing(dp(7));grid.setVerticalSpacing(dp(7));grid.setPadding(dp(2),dp(2),dp(2),dp(4));grid.setClipToPadding(false);
-        grid.setSelector(android.R.color.transparent);shelf.addView(grid);empty=text(18,MUTED,false);empty.setGravity(Gravity.CENTER);shelf.addView(empty);grid.setEmptyView(empty);
+        grid.setSelector(android.R.color.transparent);shelf.addView(grid);empty=text(18,MUTED,false);empty.setGravity(Gravity.CENTER);empty.setSingleLine(false);shelf.addView(empty);grid.setEmptyView(empty);
         LinearLayout side=new LinearLayout(ctx);side.setOrientation(VERTICAL);side.setPadding(dp(9),dp(7),dp(9),dp(9));side.setBackground(shape(0xff14252d,11,0));
         LayoutParams sideParams=new LayoutParams(dp(185),-1);sideParams.leftMargin=dp(12);body.addView(side,sideParams);
         context=text(16,GREEN,true);side.addView(context,new LayoutParams(-1,dp(29)));button(side,"חיפוש קטגוריה",this::findCategory);
@@ -84,7 +85,7 @@ final class ChannelBrowser extends LinearLayout {
             }
             return false;});
         rail.setOnKeyListener((v,k,e)->{if(e.getAction()==0&&k==KeyEvent.KEYCODE_DPAD_LEFT&&!visible.isEmpty()){grid.requestFocus();return true;}return false;});
-        rebuildRail();display(index.all);
+        rebuildRail();filter();
     }
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int color,int radius,int border){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(radius));if(border!=0)b.setStroke(dp(2),border);return b;}
@@ -133,18 +134,23 @@ final class ChannelBrowser extends LinearLayout {
         }).show();
     }
     void choose(Market m,String group,boolean fav){
-        market=m;category=group;favorites=fav;query="";rebuildRail();filter();
+        mostWatched=false;market=m;category=group;favorites=fav;query="";rebuildRail();filter();
         actions.scopeChanged(m==null?null:m.key,group,fav);
         if(!visible.isEmpty())grid.requestFocus();else rail.requestFocus();
     }
     void restoreScope(String key,String group,boolean fav){
-        if(fav){choose(null,"",true);return;}
-        if(key!=null)for(Market m:index.markets)if(m.key.equals(key)){choose(m,m.groups.containsKey(group)?group:"",false);return;}
+        // Older edition hosts restore a saved category here when opening live TV.
+        showMostWatched();
+    }
+    private void showMostWatched(){
+        mostWatched=true;market=null;category="";favorites=false;query="";
+        rebuildRail();filter();restoreGridFocus(0);
     }
     private void rebuildRail(){
         choices.clear();context.setText(market==null?"קטגוריות":market.label);
         if(market==null){
-            choices.add(new Choice("כל הערוצים",()->choose(null,"",false),!favorites));
+            choices.add(new Choice(ChannelViews.TITLE,this::showMostWatched,mostWatched));
+            choices.add(new Choice("כל הערוצים",()->choose(null,"",false),!favorites&&!mostWatched&&query.isEmpty()));
             choices.add(new Choice("★  מועדפים",()->choose(null,"",true),favorites));
             for(Market m:index.markets)choices.add(new Choice(m.label,()->choose(m,"",false),false));
         }else{
@@ -156,15 +162,16 @@ final class ChannelBrowser extends LinearLayout {
     }
     private void filter(){
         final int request=++revision;List<Channel> base;
-        if(favorites){base=new ArrayList<>(stars);Collections.sort(base,(a,b)->a.name().compareToIgnoreCase(b.name()));}
+        if(mostWatched){base=ChannelViews.top(getContext(),index.all);}
+        else if(favorites){base=new ArrayList<>(stars);Collections.sort(base,(a,b)->a.name().compareToIgnoreCase(b.name()));}
         else base=market==null?index.all:category.isEmpty()?market.channels:market.groups.get(category);
         if(query.isEmpty()){display(base);return;}
         String term=query;worker.execute(()->{List<Channel> result=index.search(base,term);timer.post(()->{if(request==revision)display(result);});});
     }
     private void display(List<Channel> result){
-        visible=result;heading.setText(query.isEmpty()?(favorites?"מועדפים":!category.isEmpty()?market.shortLabel(category):market!=null?market.label:"שידורים חיים"):"חיפוש · "+query);
+        visible=result;heading.setText(query.isEmpty()?(mostWatched?ChannelViews.TITLE:favorites?"מועדפים":!category.isEmpty()?market.shortLabel(category):market!=null?market.label:"שידורים חיים"):"חיפוש · "+query);
         count.setText(result.size()==1?"ערוץ אחד":java.text.NumberFormat.getIntegerInstance().format(result.size())+" ערוצים");
-        empty.setText(favorites?"לחיצה ארוכה על ערוץ מוסיפה אותו למועדפים":"לא נמצאו ערוצים");
+        empty.setText(mostWatched?"כאן יופיעו עד 16 ערוצים לפי מספר הצפיות. לבחירת ערוץ, פתח את כל הערוצים.":favorites?"לחיצה ארוכה על ערוץ מוסיפה אותו למועדפים":"לא נמצאו ערוצים");
         tiles.notifyDataSetChanged();grid.setSelection(0);
     }
     private void searchChannels(){
@@ -172,8 +179,8 @@ final class ChannelBrowser extends LinearLayout {
         AlertDialog d=new AlertDialog.Builder(getContext()).setTitle("חיפוש בכל הערוצים").setView(edit)
                 .setNegativeButton("ביטול",null).setPositiveButton("חיפוש",(dlg,i)->{
                     ((android.view.inputmethod.InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(edit.getWindowToken(),0);
-                    if(query.isEmpty()){previousMarket=market;previousGroup=category;previousFavorites=favorites;}
-                    market=null;category="";favorites=false;query=edit.getText().toString().trim();rebuildRail();filter();grid.requestFocus();
+                    if(query.isEmpty()){previousMarket=market;previousGroup=category;previousFavorites=favorites;previousMostWatched=mostWatched;}
+                    mostWatched=false;market=null;category="";favorites=false;query=edit.getText().toString().trim();rebuildRail();filter();grid.requestFocus();
                 }).create();edit.setOnEditorActionListener((v,id,event)->{if(d.isShowing()){d.getButton(-1).performClick();return true;}return false;});d.show();
     }
     private void findCategory(){
@@ -182,9 +189,18 @@ final class ChannelBrowser extends LinearLayout {
             for(String g:m.groups.keySet()){names.add(m.label+"   /   "+m.shortLabel(g));actions.add(()->choose(m,g,false));}}
         CategoryPicker.show(getContext(),names,i->actions.get(i).run());
     }
-    void restoreFocus(int position){if(!visible.isEmpty()){grid.requestFocus();grid.setSelection(Math.min(Math.max(0,position),visible.size()-1));}else rail.requestFocus();}
+    List<Channel> archiveChannels(){return mostWatched?index.all:visible;}
+    void restoreFocus(int position){
+        if(mostWatched){
+            Channel selected=position>=0 && position<visible.size()?visible.get(position):null;
+            filter();
+            if(selected!=null)position=visible.indexOf(selected);
+        }
+        restoreGridFocus(position);
+    }
+    private void restoreGridFocus(int position){if(!visible.isEmpty()){grid.requestFocus();grid.setSelection(Math.min(Math.max(0,position),visible.size()-1));}else rail.requestFocus();}
     boolean back(){
-        if(!query.isEmpty()){choose(previousMarket,previousGroup,previousFavorites);return true;}
+        if(!query.isEmpty()){if(previousMostWatched)showMostWatched();else choose(previousMarket,previousGroup,previousFavorites);return true;}
         if(favorites||market!=null){if(market!=null&&!category.isEmpty())choose(market,"",false);else choose(null,"",false);return true;}
         return false;
     }

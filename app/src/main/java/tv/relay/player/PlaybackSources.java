@@ -47,6 +47,30 @@ final class PlaybackSources {
     }
     private ArrayList<Bundle> options;
     private int current;
+    private Context app;
+    private String viewKey;
+    private WeakReference<androidx.media3.ui.PlayerView> viewport=new WeakReference<>(null);
+
+    static void rendered(Activity host) {
+        PlaybackSources trace=screens.get(host);
+        if(trace!=null)trace.countView();
+    }
+    private void countView() {
+        if(viewKey==null || options.get(0).getBoolean("countedView"))return;
+        ChannelViews.increment(app,viewKey);
+        options.get(0).putBoolean("countedView",true);
+    }
+    private static androidx.media3.ui.PlayerView viewport(View view) {
+        if(view instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)view;
+        if(view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                androidx.media3.ui.PlayerView found=viewport(group.getChildAt(i));
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
     private String playlist, channel;
 
     static boolean available(Context context) { return screens.containsKey(context); }
@@ -80,6 +104,23 @@ final class PlaybackSources {
         trace.channel = session != null && cursor >= 0 && cursor < session.channels.size()
                 ? label(session.channels.get(cursor).name()) : label(host.getIntent().getStringExtra("title"));
         trace.playlist = session == null ? "" : label(session.provider.source.name);
+        trace.app=host.getApplicationContext();
+        boolean archive=options.get(index).containsKey("origin");
+        Bundle first=options.get(0);
+        if(!archive && session!=null && cursor>=0 && cursor<session.channels.size())
+            first.putString("viewKey",ChannelViews.key(session.channels.get(cursor)));
+        trace.viewKey=archive?null:first.getString("viewKey");
+        androidx.media3.ui.PlayerView view=viewport(host.findViewById(android.R.id.content));
+        trace.viewport=new WeakReference<>(view);
+        if(view!=null){
+            view.setCustomErrorMessage(null);
+            view.setKeepContentOnPlayerReset(!archive);
+            if(archive){
+                int shutter=host.getResources().getIdentifier("exo_shutter","id",host.getPackageName());
+                View cover=view.findViewById(shutter);
+                if(cover!=null)cover.setVisibility(View.VISIBLE);
+            }
+        }
         trace.observe(next, options, index);
         if(host instanceof WatchActivity && session!=null) {
             WatchActivity watch=(WatchActivity)host;
@@ -132,7 +173,7 @@ final class PlaybackSources {
         feed.remove("firstFrame");feed.remove("decoder");
         listener = new Player.Listener() {
             @Override public void onRenderedFirstFrame(){
-                if(listener==this){cancelDeadline();feed.remove("retriedLivePicture");feed.putBoolean("firstFrame",true);feed.putString("videoStage","הוצגה תמונה");refresh();}
+                if(listener==this){countView();cancelDeadline();feed.remove("retriedLivePicture");feed.putBoolean("firstFrame",true);feed.putString("videoStage","הוצגה תמונה");refresh();}
             }
             @Override public void onPlaybackStateChanged(int state) {
                 if (listener != this) return;
@@ -143,12 +184,21 @@ final class PlaybackSources {
             }
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (listener != this) return;
+                if (playing && next.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO)
+                        && !next.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO))countView();
                 if (playing) feed.putString("feedState", "מתנגן");
                 else if ("מתנגן".equals(feed.getString("feedState"))) feed.putString("feedState", "הניגון נעצר");
                 refresh();
             }
             @Override public void onPlayerError(PlaybackException error) {
-                if (listener == this) {cancelDeadline();fail(feed, reason(error));}
+                if (listener == this) {
+                    cancelDeadline();
+                    String why=reason(error);
+                    fail(feed,why);
+                    androidx.media3.ui.PlayerView view=viewport.get();
+                    if(view!=null && feed.containsKey("origin") && current+1==options.size())
+                        view.setCustomErrorMessage("הצפייה החוזרת נעצרה\n"+why);
+                }
             }
         };
         next.addListener(listener);
