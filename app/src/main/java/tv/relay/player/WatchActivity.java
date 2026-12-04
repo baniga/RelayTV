@@ -209,7 +209,7 @@ public final class WatchActivity extends Activity {
         if(ReplayTime.liveEdge(target,scrubNow)){
             if(!live)select(null,false);strip.scrub(now);return;
         }
-        if(!live&&!failed&&player!=null&&player.isCurrentMediaItemSeekable()&&target>=origin()&&target<windowEnd
+        if(!live&&!failed&&player!=null&&!ArchiveDvr.shift(options.get(index))&&player.isCurrentMediaItemSeekable()&&target>=origin()&&target<windowEnd
                 &&player.getDuration()!=C.TIME_UNSET&&(target-origin())*1000<player.getDuration()){
             position=(target-origin())*1000;player.seekTo(position);strip.scrub(target);return;
         }
@@ -253,6 +253,7 @@ public final class WatchActivity extends Activity {
     private void playOption(){
         InterlacedLive.close(this);
         if(!active||player==null)return;
+        if(!live && ArchiveDvr.resume(options.get(index)))position=0;
         timer.removeCallbacks(stalled);detachListener();failed=false;if(session!=null)strip.error(false);
         player.setMediaSource(mediaSource(options.get(index),live,index+1<options.size()),live ? C.TIME_UNSET : position);
         listener=new Player.Listener(){
@@ -321,7 +322,10 @@ public final class WatchActivity extends Activity {
     private void advance(){
         if(!active||player==null||index+1>=options.size())return;
         PlaybackSources.advance(this,player);
-        long absolute=origin()*1000+Math.max(position,player.getCurrentPosition());index++;position=live?0:Math.max(0,absolute-origin()*1000);playOption();
+        long absolute=live?0:options.get(index).containsKey("origin")?viewedTime()*1000:Math.max(position,player.getCurrentPosition());
+        index++;position=live?0:Math.max(0,absolute-origin()*1000);
+        if(!live && ArchiveDvr.shift(options.get(index)))options.get(index).putLong("dvrResumeMs",absolute);
+        playOption();
     }
     @Override protected void onStart(){
         super.onStart();if(isFinishing())return;active=true;
@@ -330,6 +334,7 @@ public final class WatchActivity extends Activity {
         playOption();if(session!=null&&live)previews.resume();if(session!=null)timer.postDelayed(fetch,180);timer.postDelayed(tick,8000);
     }
     @Override protected void onStop(){
+        if(!live && options!=null && !options.isEmpty())ArchiveDvr.bookmark(this,player,options.get(index));
         InterlacedLive.close(this);
         centerPending=false;if(loadingSynopsis!=null){loadingSynopsis.dismiss();loadingSynopsis=null;}if(synopsis!=null)synopsis.dismiss();
         if(previews!=null)previews.pause();discardSeek();active=false;generation++;cancelGuide();timer.removeCallbacksAndMessages(null);strip.close();
@@ -339,6 +344,7 @@ public final class WatchActivity extends Activity {
     }
     @Override protected void onDestroy(){if(previews!=null)previews.close();guidePool.shutdownNow();if(isFinishing()&&LiveSession.current==session)LiveSession.current=null;super.onDestroy();}
     @Override public void onSaveInstanceState(Bundle out){
+        if(!live && options!=null && !options.isEmpty())ArchiveDvr.bookmark(this,player,options.get(index));
         super.onSaveInstanceState(out);out.putBundle("broadcast",LiveSession.broadcast(recording));out.putLong("end",windowEnd);out.putBoolean("continuous",continuous);out.putInt("index",index);out.putInt("cursor",cursor);out.putString("title",title);out.putBoolean("live",live);
         out.putParcelableArrayList("options",options);out.putLong("position",episodeOriginMs>=0?episodeOriginMs:!live&&player!=null&&listener!=null?player.getCurrentPosition():position);
         out.putBoolean("auto",episodeOriginMs>=0?episodeWasPlaying:player!=null?player.getPlayWhenReady():autoPlay);
@@ -356,6 +362,9 @@ public final class WatchActivity extends Activity {
     }
     private long viewedTime(){
         if(live)return System.currentTimeMillis()/1000;
+        long nativeMs=InterlacedLive.archiveTime(this);
+        if(nativeMs>=0)return nativeMs/1000;
+        if(player!=null && options.get(index).containsKey("origin"))return ArchiveDvr.absoluteMs(player,options.get(index))/1000;
         long ms=player!=null&&listener!=null?player.getCurrentPosition():position;
         return origin()+Math.max(0,ms)/1000;
     }

@@ -53,6 +53,19 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private final FrameProgress platformFrames = new FrameProgress();
     private final FrameProgress nativeFrames = new FrameProgress();
     private boolean software, monitoring, nativeStarted;
+    private long archiveStartMs=-1, archiveElapsed, lastMediaTime=-1;
+    static long archiveTime(Activity host) {
+        InterlacedLive s=screens.get(host);
+        return s!=null && s.nativeStarted && s.archiveStartMs>=0 ? s.archivePosition() : -1;
+    }
+    private long archivePosition() {
+        long time=video==null ? -1 : video.getTime();
+        if(time>=0){
+            if(lastMediaTime>=0 && time>lastMediaTime)archiveElapsed+=time-lastMediaTime;
+            lastMediaTime=time;
+        }
+        return archiveStartMs+archiveElapsed;
+    }
     private long lastPresentation, lastByteCount;
     private long lastTrafficAt;
     private android.graphics.Bitmap picture;
@@ -145,6 +158,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
         if (ended) return;
         long now = SystemClock.elapsedRealtime();
         if (nativeStarted && video != null) {
+            if (archiveStartMs>=0)archivePosition();
             if (platform.getPlayWhenReady() && output != null) {
                 org.videolan.libvlc.interfaces.IMedia.Stats stats = media.getStats();
                 int shown = stats == null ? 0 : stats.displayedPictures;
@@ -183,7 +197,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                 if (frozen || platformFrames.stalled(now, counters.queuedInputBufferCount,
                         counters.renderedOutputBufferCount, counters.droppedBufferCount, fps)) {
                     // After a confirmed freeze, avoid selecting the same Android codec through VLC.
-                    software = frozen;
+                    software = frozen || feed.containsKey("origin");
                     pending = true;
                     main.post(start);
                     return;
@@ -240,7 +254,14 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
             }
             engine=new LibVLC(host.getApplicationContext(),new ArrayList<>(Arrays.asList("--no-video-title-show","--network-caching=1500","--vout=android_display,any","--stats")));
             engine.setUserAgent("RelayTV",agent);
-            media=new Media(engine,Uri.parse(feed.getString("url")));
+            String link=feed.getString("url");
+            if(ArchiveDvr.shift(feed)){
+                if(archiveStartMs<0)archiveStartMs=ArchiveDvr.absoluteMs(platform,feed);
+                link=ArchiveDvr.urlAt(feed,(archiveStartMs+archiveElapsed)/1000);
+                lastMediaTime=-1;
+                software=true;
+            }
+            media=new Media(engine,Uri.parse(link));
             media.setHWDecoderEnabled(!software,false);
             if(referer!=null) media.addOption(":http-referrer="+referer);
             video=new MediaPlayer(engine);
@@ -331,6 +352,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     }
     private void fail() {
         if(ended)return;
+        if(archiveStartMs>=0)feed.putLong("dvrResumeMs",archivePosition());
         feed.putBoolean("skipCompatibilityOnce",true);
         PlaybackSources.videoFailure(host,"הפענוח התואם נעצר");
         close(host);

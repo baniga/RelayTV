@@ -1,5 +1,10 @@
 # Release history
 
+## 1.14.8
+
+* Use programme timestamps for rolling HLS archive windows. Reopen time-shifted streams at the selected point when seeking or resuming.
+* Monitor H.264 playback in shift-mode archives. Switch a stalled decoder to the built-in VideoLAN software decoder at the current programme time.
+
 ## 1.14.7
 
 * Live TV opens on the 16 most watched channels. Successful live tunes are counted once and kept across restarts and in-place updates. All channels, favorites and categories remain available.

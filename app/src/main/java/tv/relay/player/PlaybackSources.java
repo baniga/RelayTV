@@ -122,6 +122,9 @@ final class PlaybackSources {
             }
         }
         trace.observe(next, options, index);
+        if(archive && view!=null && host instanceof WatchActivity && next instanceof ExoPlayer
+                && ArchiveDvr.shift(options.get(index)))
+            InterlacedLive.observe((WatchActivity)host,(ExoPlayer)next,view,options.get(index));
         if(host instanceof WatchActivity && session!=null) {
             WatchActivity watch=(WatchActivity)host;
             final PlaybackSources current=trace;

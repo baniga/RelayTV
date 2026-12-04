@@ -18,8 +18,8 @@ android {
         applicationId 'tv.relay.player.community'
         minSdk 23
         targetSdk 35
-        versionCode 37
-        versionName '1.14.7'
+        versionCode 38
+        versionName '1.14.8'
         buildConfigField 'String', 'TELEGRAM_APP', '"' + (telegramId ? telegramId + ':' + telegramHash : '') + '"'
     }
     compileOptions {
