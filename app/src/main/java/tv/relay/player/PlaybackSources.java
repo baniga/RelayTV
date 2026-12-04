@@ -1,6 +1,15 @@
 package tv.relay.player;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.net.Uri;
+import androidx.media3.common.C;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.source.LoadEventInfo;
+import androidx.media3.exoplayer.source.MediaLoadData;
+import java.io.IOException;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Bundle;
@@ -29,6 +38,7 @@ final class PlaybackSources {
     private WeakReference<Player> player = new WeakReference<>(null);
     private WeakReference<TextView> report = new WeakReference<>(null);
     private Player.Listener listener;
+    private AnalyticsListener analytics;
     private final android.os.Handler timeout=new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable firstFrameDeadline;
     private void cancelDeadline(){
@@ -89,15 +99,40 @@ final class PlaybackSources {
         cancelDeadline();
         Player previous = player.get();
         if (previous != null && listener != null) previous.removeListener(listener);
+        if(previous instanceof ExoPlayer && analytics!=null)((ExoPlayer)previous).removeAnalyticsListener(analytics);
+        analytics=null;
         options = entries;
         current = index;
         player = new WeakReference<>(next);
         Bundle feed = entries.get(index);
         feed.putInt("feedAttempts", feed.getInt("feedAttempts") + 1);
         feed.putString("feedState", "מתחבר");
+        feed.putString("videoStage","ממתין לנתונים ראשונים");
+        if(next instanceof ExoPlayer){
+            analytics=new AnalyticsListener(){
+                @Override public void onLoadCompleted(EventTime time,LoadEventInfo load,MediaLoadData data){
+                    if(analytics!=this || feed.getBoolean("firstFrame"))return;
+                    if(data.dataType==C.DATA_TYPE_MANIFEST)feed.putString("videoStage","התקבלה רשימת שידור");
+                    if(data.dataType==C.DATA_TYPE_MEDIA)feed.putString("videoStage","התקבלו נתוני מדיה");
+                    refresh();
+                }
+                @Override public void onLoadError(EventTime time,LoadEventInfo load,MediaLoadData data,IOException e,boolean canceled){
+                    if(analytics!=this || canceled)return;
+                    String what=data.dataType==C.DATA_TYPE_MANIFEST?"רשימת שידור":data.dataType==C.DATA_TYPE_MEDIA?"מקטע מדיה":"בקשת נתונים";
+                    String detail=e instanceof HttpDataSource.InvalidResponseCodeException
+                            ?"HTTP "+((HttpDataSource.InvalidResponseCodeException)e).responseCode:"שגיאת טעינה";
+                    feed.putString("loadError",what+" · "+detail);refresh();
+                }
+                @Override public void onVideoDecoderInitialized(EventTime time,String decoder,long timestamp,long duration){
+                    if(analytics==this){feed.putString("decoder",label(decoder));refresh();}
+                }
+            };
+            ((ExoPlayer)next).addAnalyticsListener(analytics);
+        }
+        feed.remove("firstFrame");feed.remove("decoder");
         listener = new Player.Listener() {
             @Override public void onRenderedFirstFrame(){
-                if(listener==this){cancelDeadline();feed.remove("retriedLivePicture");}
+                if(listener==this){cancelDeadline();feed.remove("retriedLivePicture");feed.putBoolean("firstFrame",true);feed.putString("videoStage","הוצגה תמונה");refresh();}
             }
             @Override public void onPlaybackStateChanged(int state) {
                 if (listener != this) return;
@@ -147,6 +182,17 @@ final class PlaybackSources {
         refresh();
     }
 
+    static void compatibilityStarted(Activity host) {
+        PlaybackSources s=screens.get(host);
+        if(s==null)return;
+        s.cancelDeadline();
+        Player previous=s.player.get();
+        if(previous!=null && s.listener!=null)previous.removeListener(s.listener);
+        if(previous instanceof ExoPlayer && s.analytics!=null)((ExoPlayer)previous).removeAnalyticsListener(s.analytics);
+        s.listener=null;
+        s.analytics=null;
+    }
+
     static void videoFailure(Activity host,String why){
         PlaybackSources trace=screens.get(host);
         if(trace!=null)trace.fail(trace.options.get(trace.current),why);
@@ -174,8 +220,23 @@ final class PlaybackSources {
         int pad = Math.round(20 * host.getResources().getDisplayMetrics().density);
         body.setPadding(pad, pad / 2, pad, pad);
         ScrollView scroll = new ScrollView(host); scroll.addView(body); scroll.setFocusable(true);
-        AlertDialog dialog = new AlertDialog.Builder(host).setTitle("מקורות השידור המתנגן")
-                .setView(scroll).setNegativeButton("סגירה", null).create();
+        AlertDialog.Builder builder=new AlertDialog.Builder(host).setTitle("מקורות השידור המתנגן")
+                .setView(scroll).setNegativeButton("סגירה",null);
+        Bundle selected=trace.options.get(trace.current);
+        Uri uri=Uri.parse(selected.getString("url",""));
+        Bundle headers=selected.getBundle("headers");
+        if(("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme()))
+                && (headers==null||headers.isEmpty()) && !selected.containsKey("origin")){
+            builder.setPositiveButton("פתיחה ב־VLC",(dialog,which)->{
+                try{
+                    host.startActivity(new Intent(Intent.ACTION_VIEW).setPackage("org.videolan.vlc").setDataAndType(uri,"video/*"));
+                    host.finish();
+                }catch(ActivityNotFoundException|SecurityException e){
+                    Toast.makeText(host,"לא ניתן לפתוח את VLC בטלוויזיה",Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        AlertDialog dialog=builder.create();
         trace.report = new WeakReference<>(body);
         trace.refresh();
         dialog.setOnDismissListener(d -> { if (trace.report.get() == body) trace.report.clear(); });
@@ -204,6 +265,9 @@ final class PlaybackSources {
             if (feed.getInt("feedAttempts") > 1) text.append(" · ניסיונות: ").append(feed.getInt("feedAttempts"));
             int days = feed.getInt("feedArchiveDays");
             if (days > 0) text.append(" · ארכיון: ").append(days).append(" ימים");
+            if (feed.containsKey("videoStage")) text.append("\nוידאו: ").append(feed.getString("videoStage"));
+            if (feed.containsKey("decoder")) text.append(" · ").append(feed.getString("decoder"));
+            if (feed.containsKey("loadError")) text.append("\nשגיאת טעינה אחרונה: ").append(feed.getString("loadError"));
             if (feed.containsKey("feedFailure")) text.append("\nכשל אחרון ")
                     .append(clock.format(new Date(feed.getLong("feedFailureAt")))).append(" · ").append(feed.getString("feedFailure"));
         }

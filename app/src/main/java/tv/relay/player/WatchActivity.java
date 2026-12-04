@@ -240,7 +240,18 @@ public final class WatchActivity extends Activity {
         feed.remove("retriedLivePicture");
     }
     private void detachListener(){if(player!=null&&listener!=null){player.removeListener(listener);listener=null;}}
+    void compatibilityStarted() {
+        timer.removeCallbacks(stalled);
+        detachListener();
+        PlaybackSources.compatibilityStarted(this);
+    }
+
+    void compatibilityStopped() {
+        if (index + 1 < options.size()) advance(); else playOption();
+    }
+
     private void playOption(){
+        InterlacedLive.close(this);
         if(!active||player==null)return;
         timer.removeCallbacks(stalled);detachListener();failed=false;if(session!=null)strip.error(false);
         player.setMediaSource(mediaSource(options.get(index),live,index+1<options.size()),live ? C.TIME_UNSET : position);
@@ -273,6 +284,7 @@ public final class WatchActivity extends Activity {
         };
         PlaybackSources.start(this,player,options,index,session,cursor);
         player.addListener(listener);player.setPlayWhenReady(autoPlay);player.prepare();
+        if(live) InterlacedLive.observe(this,player,surface,options.get(index));
     }
     private androidx.media3.exoplayer.source.MediaSource mediaSource(Bundle option,boolean isLive,boolean fallback){
         Bundle b=option.getBundle("headers");Map<String,String> headers=new HashMap<>();
@@ -284,7 +296,14 @@ public final class WatchActivity extends Activity {
                 ?()->new LiveTransport(http.createDataSource()):http;
         if ("relaytg".equals(android.net.Uri.parse(url).getScheme())) transport=()->new TelegramMedia(this);
         DefaultMediaSourceFactory media=new DefaultMediaSourceFactory(transport);
-        if(fallback)media.setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(){
+        androidx.media3.exoplayer.hls.HlsMediaSource.Factory hls=null;
+        if(isLive && transport==http && androidx.media3.common.util.Util.inferContentType(android.net.Uri.parse(url))==C.CONTENT_TYPE_HLS) {
+            hls=new androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
+                    .setExtractorFactory(new androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(
+                            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,true));
+        }
+        if(fallback) {
+            DefaultLoadErrorHandlingPolicy policy=new DefaultLoadErrorHandlingPolicy(){
             @Override public long getRetryDelayMsFor(LoadErrorInfo info){
                 if(info.exception instanceof HttpDataSource.InvalidResponseCodeException){
                     int code=((HttpDataSource.InvalidResponseCodeException)info.exception).responseCode;
@@ -292,8 +311,12 @@ public final class WatchActivity extends Activity {
                 }
                 return super.getRetryDelayMsFor(info);
             }
-        });
-        return media.createMediaSource(MediaItem.fromUri(url));
+            };
+            media.setLoadErrorHandlingPolicy(policy);
+            if(hls!=null)hls.setLoadErrorHandlingPolicy(policy);
+        }
+        MediaItem item=MediaItem.fromUri(url);
+        return hls==null?media.createMediaSource(item):hls.createMediaSource(item);
     }
     private void advance(){
         if(!active||player==null||index+1>=options.size())return;
@@ -307,6 +330,7 @@ public final class WatchActivity extends Activity {
         playOption();if(session!=null&&live)previews.resume();if(session!=null)timer.postDelayed(fetch,180);timer.postDelayed(tick,8000);
     }
     @Override protected void onStop(){
+        InterlacedLive.close(this);
         centerPending=false;if(loadingSynopsis!=null){loadingSynopsis.dismiss();loadingSynopsis=null;}if(synopsis!=null)synopsis.dismiss();
         if(previews!=null)previews.pause();discardSeek();active=false;generation++;cancelGuide();timer.removeCallbacksAndMessages(null);strip.close();
         if(player!=null){if(!live&&listener!=null)position=player.getCurrentPosition();autoPlay=player.getPlayWhenReady();

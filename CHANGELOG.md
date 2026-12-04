@@ -1,5 +1,9 @@
 # Release history
 
+## 1.14.6
+
+* Recover a frozen live H.264 decoder inside the player and report the active decoder in the source menu. Live HLS also supports non-IDR I-frames. Frame cadence can still vary by stream and device.
+
 ## 1.14.0
 
 * Check GitHub Releases and install a signed update from TV settings. Verify the edition, signing certificate, version and published asset digest before handing the package to Android.

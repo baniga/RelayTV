@@ -40,6 +40,8 @@ Relay TV's original code is source-available. The license grants free use and sh
 
 ## Releases
 
+Publish user-facing updates as stable patch releases with a higher Android version code and an edition-specific signed APK so installed TVs can discover them in Settings.
+
 See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The public release contains no channel subscriptions, personal playlists or user sessions.
 
 ## Update on the TV
