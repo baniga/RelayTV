@@ -252,7 +252,13 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                 if("user-agent".equalsIgnoreCase(k)) agent=headers.getString(k);
                 if("referer".equalsIgnoreCase(k)) referer=headers.getString(k);
             }
-            engine=new LibVLC(host.getApplicationContext(),new ArrayList<>(Arrays.asList("--no-video-title-show","--network-caching=1500","--vout=android_display,any","--stats")));
+            ArrayList<String> config=new ArrayList<>(Arrays.asList("--no-video-title-show","--network-caching=1500","--vout=android_display,any","--stats"));
+            if(ArchiveDvr.shift(feed) && Runtime.getRuntime().availableProcessors()<=4){
+                // Save CPU on interlaced HD after MediaCodec has demonstrably dropped frames.
+                config.add("--avcodec-skiploopfilter=3");
+                config.add("--deinterlace-mode=blend");
+            }
+            engine=new LibVLC(host.getApplicationContext(),config);
             engine.setUserAgent("RelayTV",agent);
             String link=feed.getString("url");
             if(ArchiveDvr.shift(feed)){
