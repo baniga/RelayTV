@@ -51,7 +51,6 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private SurfaceView output;
     private static final ExecutorService cleanup = Executors.newSingleThreadExecutor();
     private final FrameProgress platformFrames = new FrameProgress();
-    private final FrameProgress nativeFrames = new FrameProgress();
     private boolean software, monitoring, nativeStarted;
     private long archiveStartMs=-1, archiveElapsed, lastMediaTime=-1;
     static long archiveTime(Activity host) {
@@ -79,8 +78,8 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private boolean ownsFocus, pending, ended, interrupted;
     private float aspect;
     private int lastFrames, lastAudioBuffers, lastDecoded;
-    private long cadenceSince, nextStallCheck;
-    private int cadenceShown, cadenceLost, stalledWindows;
+    private long cadenceSince;
+    private int cadenceShown, cadenceLost;
     private boolean hasVideoOutput;
     private String cadence;
 
@@ -197,12 +196,6 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                     if (stats.demuxReadBytes > lastByteCount) lastTrafficAt = now;
                     lastByteCount = stats.demuxReadBytes;
                     lastDecoded = stats.decodedVideo;
-                    if (!software && shown > 0 && now >= nextStallCheck) {
-                        nextStallCheck = now + 3500;
-                        boolean stalled = nativeFrames.stalled(now, lastDecoded, shown, stats.lostPictures, fps);
-                        stalledWindows = stalled ? stalledWindows + 1 : 0;
-                        if (stalledWindows >= 2) { retryOrFail(); return; }
-                    }
                 }
                 boolean freshBytes = lastTrafficAt > 0 && now - lastTrafficAt <= 2500;
                 // A radio service has no video frames. Audio output is progress for that service.
@@ -212,7 +205,12 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                     feed.putBoolean("firstFrame",true);
                 }
                 if(stats!=null)lastAudioBuffers=stats.playedAbuffers;
-                if (now - lastPresentation >= (freshBytes && !software && lastFrames > 0 ? 9000 : 22000)) {
+                // Late frames still show progress. Reopening on a low average frame
+                // rate interrupts a working channel and can make a slow decoder worse.
+                boolean expectingPictures = lastFrames > 0 || lastDecoded > 0 || hasVideoOutput;
+                if (now - lastPresentation >= (freshBytes && !software && expectingPictures ? 10000 : 22000)) {
+                    android.util.Log.w("RelayVideo", "No video progress: decoded=" + lastDecoded
+                            + " displayed=" + lastFrames + " receiving=" + freshBytes);
                     if (freshBytes) retryOrFail(); else fail();
                     return;
                 }
@@ -308,7 +306,11 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                 if("user-agent".equalsIgnoreCase(k)) agent=headers.getString(k);
                 if("referer".equalsIgnoreCase(k)) referer=headers.getString(k);
             }
-            engine=new LibVLC(host.getApplicationContext(),new ArrayList<>(Arrays.asList("--no-video-title-show","--network-caching=1500","--vout=android_display,any","--stats")));
+            ArrayList<String> options = new ArrayList<>(Arrays.asList(
+                    "--no-video-title-show", "--network-caching=1500", "--stats"));
+            if (feed.containsKey("origin")) options.add("--vout=android_display,any");
+            else options.add("--avcodec-skiploopfilter=1");
+            engine = new LibVLC(host.getApplicationContext(), options);
             engine.setUserAgent("RelayTV",agent);
             String link=feed.getString("url");
             if(ArchiveDvr.shift(feed)){
@@ -342,8 +344,12 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                         hasVideoOutput = event.getVoutCount() > 0;
                         break;
                     case MediaPlayer.Event.EncounteredError:
-                                            main.removeCallbacks(expiry); main.post(expiry); break;
-                    case MediaPlayer.Event.EndReached: main.post(() -> { if (!ended && video == attempt) fail(); }); break;
+                        android.util.Log.w("RelayVideo", "LibVLC playback error");
+                        main.removeCallbacks(expiry); main.post(expiry); break;
+                    case MediaPlayer.Event.EndReached:
+                        android.util.Log.i("RelayVideo", "Stream ended");
+                        main.post(() -> { if (!ended && video == attempt) fail(); });
+                        break;
                     case MediaPlayer.Event.Playing:
                         feed.putString("feedState","מתנגן");
                         break;
@@ -373,9 +379,6 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private void deadline() {
         lastPresentation = SystemClock.elapsedRealtime();
         lastTrafficAt = 0;
-        nativeFrames.reset();
-        nextStallCheck = 0;
-        stalledWindows = 0;
         cadenceSince = 0;
         cadence = null;
     }
