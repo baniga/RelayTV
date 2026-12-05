@@ -48,8 +48,38 @@ public final class PlaybackProbe extends Instrumentation {
         screen = (WatchActivity)startActivitySync(intent);
     }
     private void closeScreen() { if (screen != null) {runOnMainSync(screen::finish); waitForIdleSync(); screen=null;} }
+    private android.view.SurfaceView largestSurface(android.view.View view, android.view.SurfaceView best) {
+        if(view instanceof android.view.SurfaceView && view.isShown() &&
+            ((android.view.SurfaceView)view).getHolder().getSurface().isValid() &&
+            (best==null || view.getWidth()*view.getHeight()>best.getWidth()*best.getHeight()))
+            best=(android.view.SurfaceView)view;
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)best=largestSurface(group.getChildAt(i),best);
+        }
+        return best;
+    }
+    private int picture() throws Exception {
+        android.view.SurfaceView surface=onUi(()->largestSurface(screen.getWindow().getDecorView(),null));
+        if(surface==null)return 0;
+        android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(64,36,android.graphics.Bitmap.Config.ARGB_8888);
+        java.util.concurrent.ArrayBlockingQueue<Integer> result=new java.util.concurrent.ArrayBlockingQueue<>(1);
+        android.view.PixelCopy.request(surface,image,result::offer,new android.os.Handler(android.os.Looper.getMainLooper()));
+        Integer status=result.poll(3,java.util.concurrent.TimeUnit.SECONDS);
+        if(status==null||status!=android.view.PixelCopy.SUCCESS)return 0;
+        int[] pixels=new int[64*36];image.getPixels(pixels,0,64,0,0,64,36);image.recycle();
+        for(int p:pixels)if((p&0xffffff)>0x202020)return java.util.Arrays.hashCode(pixels);
+        return 0;
+    }
     private void moving() throws Exception {
-        until(()->player()!=null && player().video!=null && player().outputs()>0 && player().time()>550, "No moving video");
+        until(()->player()!=null && player().video!=null && player().outputs()>0 && player().time()>550, "No video output");
+        long deadline=SystemClock.elapsedRealtime()+12000;
+        int first=0;
+        while(SystemClock.elapsedRealtime()<deadline){
+            int next=picture();if(first!=0 && next!=0 && next!=first)return;
+            if(next!=0)first=next;SystemClock.sleep(160);
+        }
+        throw new AssertionError("No visible picture changes");
     }
     private void seekAndPause() throws Exception {
         until(()->player().isSeekable(),"Not seekable");
@@ -84,7 +114,7 @@ public final class PlaybackProbe extends Instrumentation {
                 try(RandomAccessFile r=new RandomAccessFile(input,"r")){
                     r.seek(part.offset);byte[] bytes=new byte[(int)Math.min(part.count,r.length()-part.offset)];
                     r.readFully(bytes);rangeBytes+=bytes.length;largestOffset=Math.max(largestOffset,part.offset);
-                    callback.onResult(new TdApi.FilePart(bytes));
+                    callback.onResult(new TdApi.Data(bytes));
                 }catch(IOException e){callback.onResult(new TdApi.Error(500,"fixture read"));}
             }else throw new AssertionError("Unexpected request");
         });

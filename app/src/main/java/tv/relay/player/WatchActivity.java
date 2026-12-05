@@ -35,7 +35,7 @@ public final class WatchActivity extends Activity {
     private final Handler timer=new Handler();
     private final ThreadPoolExecutor guidePool=new ThreadPoolExecutor(2,2,15,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
     private Future<?> guideJob;
-    private final Runnable stalled=this::advance, tune=this::playOption, fetch=this::loadGuide;
+    private final Runnable tune=this::playOption, fetch=this::loadGuide;
     private final Runnable tick=new Runnable(){public void run(){
         if(session!=null&&strip.visible()){
             LiveSession.Guide guide=session.guides.get(channel());
@@ -170,7 +170,7 @@ public final class WatchActivity extends Activity {
         ArrayList<Bundle> next=session.options(channel(),program);
         if(next.isEmpty()){Toast.makeText(this,"השידור אינו זמין בארכיון",Toast.LENGTH_SHORT).show();return false;}
         discardSeek();recording=program;continuous=false;windowEnd=program==null?0:Math.min(System.currentTimeMillis()/1000,program.end);
-        timer.removeCallbacks(tune);timer.removeCallbacks(stalled);closePlayer();
+        timer.removeCallbacks(tune);closePlayer();
         live=program==null;title=live?channel().name():program.title;failed=false;options=next;index=0;position=live?0:Math.max(0,program.start-origin())*1000;autoPlay=true;
         if(live)previews.resume();else previews.pause();strip.mode(live,title);strip.show(false);
         if(debounce)timer.postDelayed(tune,120);else playOption();
@@ -239,7 +239,7 @@ public final class WatchActivity extends Activity {
             feed.putLong("dvrResumeMs",origin()*1000+position);
             ArchiveDvr.resume(feed);position=0;
         }
-        timer.removeCallbacks(stalled);failed=false;
+        failed=false;
         if(session!=null)strip.error(false);
         PlaybackSources.start(this,options,index,session,cursor);
         software=feed.getBoolean("software")||ArchiveDvr.shift(feed);
@@ -281,7 +281,7 @@ public final class WatchActivity extends Activity {
             lastLost=stats.lostPictures;shownBefore=shown;measuredAt=now;PlaybackSources.update(this);
         }
         lastTime=time;lastShown=shown;
-        if(live && player.wantsPlay() && now-progressAt>=22000){
+        if((live || index+1<options.size()) && player.wantsPlay() && now-progressAt>=22000){
             playbackFailure("לא התקבלה תמונה מתקדמת במשך 22 שניות");return;
         }
         if(player!=null)timer.postDelayed(monitor,1000);
@@ -291,7 +291,7 @@ public final class WatchActivity extends Activity {
         PlaybackSources.videoFailure(this,why);
         if(episodeOriginMs>=0){scrubFailed=true;return;}
         Bundle feed=options.get(index);
-        if(!software && !feed.getBoolean("triedSoftware") && !"relaytg".equals(android.net.Uri.parse(feed.getString("url","")).getScheme())){
+        if(!software && !feed.getBoolean("triedSoftware")){
             feed.putBoolean("triedSoftware",true);feed.putBoolean("software",true);
             if(!live && player!=null)position=player.time();
             playOption();return;
@@ -397,7 +397,7 @@ public final class WatchActivity extends Activity {
         if (!play) {
             if (!feed.containsKey("userPauseMs")) feed.putLong("userPauseMs", pausePointMs(feed));
             autoPlay = false;
-            timer.removeCallbacks(stalled);
+            
             player.pause();
             if (session != null) strip.setPlaybackPaused(true);
             return;
