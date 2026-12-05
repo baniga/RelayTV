@@ -133,11 +133,13 @@ final class Provider {
         File file=store.queryFile(generation,action,extra);
         if(file.isFile())try(DataInputStream in=CatalogueStore.input(file)){
             String json=CatalogueStore.string(in);if(in.read()!=-1)throw new IOException();
-            return new JSONTokener(json).nextValue();
+            Object cached=new JSONTokener(json).nextValue();
+            if(!(cached instanceof JSONArray)||((JSONArray)cached).length()>0)return cached;
         }catch(IOException|JSONException ignored){}
         Object value=api(action,extra);
         boolean valid=action.equals("get_series_info")?value instanceof JSONObject&&((JSONObject)value).has("episodes"):value instanceof JSONArray;
         if(!valid)throw new IOException("הספק החזיר קטלוג לא תקין.");
+        if(value instanceof JSONArray && ((JSONArray)value).length()==0)return value;
         try{CatalogueStore.atomic(file,out->CatalogueStore.string(out,value.toString()));}
         catch(InterruptedIOException e){throw e;}catch(IOException ignored){}
         return value;
@@ -149,13 +151,12 @@ final class Provider {
             for(int i=0;i<a.length();i++){
                 JSONObject j=a.optJSONObject(i);if(j!=null)result.put(j.optString("category_id"),j.optString("category_name",OTHER));
             }
-        }else {channelIndex(source.favorites);for(Item item:playlist)if(item.kind.equals(kind))result.put(item.group,item.group);}
+        }else {for(Item item:playlist)if(item.kind.equals(kind))result.put(item.group,item.group);}
         return result;
     }
     List<Item> entries(String kind,String group)throws Exception{
         prepare();List<Item> result=new ArrayList<>();
         if(!useApi){
-            channelIndex(source.favorites);
             for(Item i:playlist)if(kind.equals(i.kind)&&(group.isEmpty()||group.equals(i.group)))result.add(i);
             return result;
         }

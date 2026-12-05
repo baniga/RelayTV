@@ -133,6 +133,56 @@ public final class PlaybackProbe extends Instrumentation {
             return null;
         });
     }
+    private void windowKey(int key){
+        android.view.Window.Callback input=screen.getWindow().getCallback();
+        input.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,key));
+        input.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,key));
+    }
+    private void titleSections(Bundle results)throws Exception{
+        Context ctx=getTargetContext();
+        ctx.getSharedPreferences("release-terms",0).edit().putInt("version",1).commit();
+        Catalog.Source source=new Catalog.Source();source.name="Live fixture";source.local="live-only-probe.m3u";
+        try(PrintWriter w=new PrintWriter(new File(ctx.getFilesDir(),source.local),"UTF-8")){
+            w.println("#EXTM3U");w.println("#EXTINF:-1 group-title=\"News\",Live news");w.println("http://127.0.0.1:18878/rolling.m3u8");
+        }
+        MainActivity main=(MainActivity)startActivitySync(new Intent(ctx,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            Field provider=MainActivity.class.getDeclaredField("provider");provider.setAccessible(true);
+            onUi(()->{provider.set(main,new Provider(ctx,source));return null;});
+            for(String section:new String[]{Catalog.MOVIES,Catalog.SERIES}){
+                ActivityMonitor next=addMonitor(DiscoveryActivity.class.getName(),null,false);
+                DiscoveryActivity discovery;
+                try{
+                    onUi(()->{main.navigate(section);return null;});
+                    discovery=(DiscoveryActivity)waitForMonitorWithTimeout(next,18000);
+                }finally{removeMonitor(next);}
+                if(discovery==null)throw new AssertionError("No title catalogue for "+section);
+                try{
+                    until(()->{
+                        Object grid=field(discovery,"grid");
+                        return grid instanceof MediaGrid && ((MediaGrid)grid).isShown() && ((MediaGrid)grid).getCount()>0;
+                    },"No visible titles for "+section);
+                    results.putInt(Catalog.MOVIES.equals(section)?"movieCards":"seriesCards",
+                            onUi(()->((MediaGrid)field(discovery,"grid")).getCount()));
+                }finally{runOnMainSync(discovery::finish);waitForIdleSync();}
+            }
+            Catalog.Source library=new Catalog.Source();library.local="vod-probe.m3u";
+            try(PrintWriter w=new PrintWriter(new File(ctx.getFilesDir(),library.local),"UTF-8")){
+                w.println("#EXTM3U");w.println("#EXTINF:-1 group-title=\"Cinema\",Fixture film");w.println("http://127.0.0.1:18878/movie/1.mp4");
+                w.println("#EXTINF:-1 group-title=\"Series\",Fixture show S01E01");w.println("http://127.0.0.1:18878/series/2.mp4");
+            }
+            Provider vod=new Provider(ctx,library);
+            for(String section:new String[]{Catalog.MOVIES,Catalog.SERIES}){
+                onUi(()->{provider.set(main,vod);main.navigate(section);return null;});
+                android.widget.ListView list=onUi(()->(android.widget.ListView)field(main,"list"));
+                until(()->list.isShown() && list.getCount()==2,"Provider categories missing");
+                onUi(()->{list.performItemClick(null,0,0);return null;});
+                until(()->field(main,"mediaGrid") instanceof MediaGrid &&
+                        ((MediaGrid)field(main,"mediaGrid")).getCount()==1,"Provider title was replaced");
+            }
+            results.putBoolean("providerVod",true);
+        }finally{runOnMainSync(main::finish);waitForIdleSync();}
+    }
     private void sustainedLive(String origin,Bundle out)throws Exception{
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
         Catalog.Item item=new Catalog.Item();item.name="One connection";item.days=1;
@@ -171,7 +221,7 @@ public final class PlaybackProbe extends Instrumentation {
     private void transitions(String origin,Bundle out) throws Exception {
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
         ArrayList<Channels.Channel> channels=new ArrayList<>();
-        for(String name:new String[]{"One","Two"}){
+        for(String name:new String[]{"One","Two","Three"}){
             Catalog.Item item=new Catalog.Item();item.name=name;item.days=1;item.mode="shift";item.url=origin+"rolling.m3u8";
             channels.add(new Channels.Channel(new Channels.Identity(item),item));
         }
@@ -208,8 +258,21 @@ public final class PlaybackProbe extends Instrumentation {
         if(!onUi(()->live.getBoolean(screen)))onUi(()->{screen.onBackPressed();return null;});
         until(()->live.getBoolean(screen),"Could not return to live");
         moving();assertTrack(out,"returnedLive");
-        Method zap=WatchActivity.class.getDeclaredMethod("zap",int.class);zap.setAccessible(true);
-        onUi(()->{zap.invoke(screen,1);zap.invoke(screen,-1);zap.invoke(screen,1);return null;});
+        onUi(()->{
+            ExoPlayback original=player();
+            windowKey(android.view.KeyEvent.KEYCODE_DPAD_UP);
+            if((int)field(screen,"cursor")!=0 || player()!=original)throw new AssertionError("Arrow tuned without selection");
+            int[] keys={android.view.KeyEvent.KEYCODE_CHANNEL_UP,android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
+                    android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,android.view.KeyEvent.KEYCODE_CHANNEL_UP,android.view.KeyEvent.KEYCODE_CHANNEL_UP};
+            int[] expected={1,0,2,0,1};
+            for(int i=0;i<keys.length;i++){
+                ExoPlayback old=player();windowKey(keys[i]);
+                if((int)field(screen,"cursor")!=expected[i] || player()==null || player()==old)
+                    throw new AssertionError("Channel key did not tune immediately: "+keys[i]);
+            }
+            return null;
+        });
+        out.putBoolean("channelKeys",true);
         moving();assertTrack(out,"afterZap");
         thumbnails(session,channels.get(1),out);
         transitEdges(out);
@@ -334,6 +397,7 @@ public final class PlaybackProbe extends Instrumentation {
             }
             try{transitions(origin,out);}finally{closeScreen();}
             try{sustainedLive(origin,out);}finally{closeScreen();}
+            titleSections(out);
             status=-1;
         }catch(Throwable failure){out.putString("failure",failure.toString());android.util.Log.e("RelayPlaybackProbe","Playback test",failure);}
         finish(status,out);

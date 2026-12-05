@@ -26,6 +26,7 @@ public final class DiscoveryActivity extends Activity {
     private Future<?> job;
     private int generation;
     private DiscoveryKeys keys;
+    static final String TITLE_SECTION="tv.relay.player.titleSection";
     private OpenCatalog open;
     private HebrewText hebrew;
     private TelegramAccount telegram;
@@ -72,7 +73,10 @@ public final class DiscoveryActivity extends Activity {
         hebrew=new HebrewText(this);keys=new DiscoveryKeys(this);open=new OpenCatalog(this);
         shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(BG);
         shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);shell.setPadding(dp(30),dp(17),dp(30),dp(14));tv.relay.player.Navigation.install(this,shell);
-        home();
+        String section=getIntent().getStringExtra(TITLE_SECTION);
+        boolean titleSection="movie".equals(section)||"tv".equals(section);
+        if(titleSection)browse(section,Scope.ISRAEL,"",1);
+        else home();
         if(getIntent().hasExtra("homeShow")){
             homeShow(getIntent());
         }else if(Build.VERSION.SDK_INT>=26 && account()){
@@ -113,6 +117,8 @@ public final class DiscoveryActivity extends Activity {
             Button search=new Button(this);search.setText("חיפוש במדור");search.setTextSize(15);
             search.setOnClickListener(v->p.searchSection.run());header.addView(search);
         }
+        if(getIntent().hasExtra(TITLE_SECTION) && p.searchSection!=null)
+            shell.addView(text("קטלוג גילוי · זמינות הצפייה תלויה במקורות שלך",14,MUTED));
         if(!p.note.isEmpty()){
             TextView detail=text(p.note,16,MUTED);detail.setPadding(0,dp(3),0,dp(8));detail.setMaxLines(p.posters?2:5);p.noteView=detail;if(p.localNote)hebrew.bind(detail,p.note,"","התרגום לעברית אינו זמין כרגע");
             detail.setEllipsize(android.text.TextUtils.TruncateAt.END);shell.addView(detail);
@@ -301,6 +307,12 @@ public final class DiscoveryActivity extends Activity {
         String section=kind.equals("tv")?(israel?"סדרות ישראליות":"סדרות מהעולם"):(israel?"סרטים ישראליים":"סרטים מהעולם");
         Page p=new Page(term.isEmpty()?section:scope==Scope.ALL?term:section+" · "+term);
         p.posters=true;
+        if(getIntent().hasExtra(TITLE_SECTION) && number==1 && term.isEmpty()){
+            p.shortcuts.add(new Card(israel?"כותרים מהעולם":"כותרים מישראל","","",()->{
+                if(!history.isEmpty()&&current()==p)history.remove(history.size()-1);
+                browse(kind,israel?Scope.WORLD:Scope.ISRAEL,"",1);
+            }));
+        }
         if(scope!=Scope.ALL){
             p.searchSection=()->input("חיפוש · "+section,"שם בעברית או בשפת המקור",false,term,"חפש",
                 word->browse(kind,scope,word.trim(),1,copy(filter)));

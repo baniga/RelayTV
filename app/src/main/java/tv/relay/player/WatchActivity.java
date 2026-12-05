@@ -173,11 +173,12 @@ public final class WatchActivity extends Activity {
             });
         });
     }
-    private void zap(int direction){
+    private void zap(int direction){zap(direction,true);}
+    private void zap(int direction,boolean debounce){
         int count=session.channels.size();if(count<2&&live){discardSeek();strip.show(false);return;}
         discardSeek();filmstrip.clear();cursor=(cursor+direction+count)%count;
         cancelGuide();generation++;liveStrip();
-        select(null,true);
+        select(null,debounce);
     }
     private boolean select(Program program,boolean debounce){
         ArrayList<Bundle> next=session.options(channel(),program);
@@ -619,9 +620,11 @@ public final class WatchActivity extends Activity {
             if(down&&event.getRepeatCount()==0)chooseTracks();return true;
         }
         switch(k){
-            case KeyEvent.KEYCODE_DPAD_UP:case KeyEvent.KEYCODE_CHANNEL_UP:
-            case KeyEvent.KEYCODE_DPAD_DOWN:case KeyEvent.KEYCODE_CHANNEL_DOWN:
-                if(down)zap(k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_CHANNEL_UP?1:-1);return true;
+            case KeyEvent.KEYCODE_CHANNEL_UP:case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                if(down && event.getRepeatCount()==0)zap(k==KeyEvent.KEYCODE_CHANNEL_UP?1:-1,false);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:case KeyEvent.KEYCODE_DPAD_DOWN:
+                if(down)zap(k==KeyEvent.KEYCODE_DPAD_UP?1:-1);return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_DPAD_RIGHT:
                 if(down){
                     if(strip.browsing()){strip.move(k==KeyEvent.KEYCODE_DPAD_RIGHT?-1:1);loadGuide();}

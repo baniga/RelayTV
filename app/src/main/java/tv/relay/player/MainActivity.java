@@ -275,12 +275,22 @@ public final class MainActivity extends Activity {
         }});
     }
     private void section(String kind){
-        if(provider==null){home();addMenu();return;}home();Provider p=provider;
+        home();
+        if(provider==null){
+            if(LIVE.equals(kind))addMenu();else openTitleCatalog(kind);
+            return;
+        }
+        Provider p=provider;
         if(LIVE.equals(kind)){
             Set<String> favorites=new HashSet<>(p.source.favorites);
             load(kind,()->p.channelIndex(favorites),this::liveGrid);return;
         }
         load(kind,()->p.groups(kind),groups->{
+            if(groups.size()==1 && groups.containsKey("")){
+                stack.remove(stack.size()-1);
+                browse(p,kind,"",kind);
+                return;
+            }
             List<Row> r=rows();
             if(groups.size()>2)r.add(row("חיפוש קטגוריה","",()->{
                 List<String> ids=new ArrayList<>(groups.keySet()),names=new ArrayList<>(groups.values());
@@ -290,8 +300,15 @@ public final class MainActivity extends Activity {
             replace(kind,p.source.name+"   /   קטגוריות",r);
         });
     }
+    private void openTitleCatalog(String kind){
+        startActivity(new Intent(this,DiscoveryActivity.class)
+                .putExtra(DiscoveryActivity.TITLE_SECTION,SERIES.equals(kind)?"tv":"movie"));
+    }
     private void browse(Provider p,String kind,String group,String heading){
         load(heading,()->p.entries(kind,group),items->{
+            if(items.isEmpty() && group.isEmpty()){
+                stack.remove(stack.size()-1);draw();openTitleCatalog(kind);return;
+            }
             List<MediaGrid.Entry> rows=new ArrayList<>();
             if(SERIES.equals(kind)&&!p.isApi()){
                 Map<String,List<Item>> shows=new LinkedHashMap<>();

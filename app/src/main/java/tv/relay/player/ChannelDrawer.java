@@ -44,7 +44,11 @@ public final class ChannelDrawer {
     private boolean handle(KeyEvent e){
         int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN,ok=k==23||k==66,back=k==4||k==111;
         if(!down&&((ok&&eatOk)||(back&&eatBack))){eatOk=eatBack=false;return true;}
-        boolean up=k==19||k==167,downward=k==20||k==166;
+        if(k==KeyEvent.KEYCODE_CHANNEL_UP || k==KeyEvent.KEYCODE_CHANNEL_DOWN){
+            if(down && panel!=null)hide();
+            return false; // Let the player tune relative to the channel actually playing.
+        }
+        boolean up=k==KeyEvent.KEYCODE_DPAD_UP,downward=k==KeyEvent.KEYCODE_DPAD_DOWN;
         if(panel==null&&!up&&!downward)return false;
         try{
             if(up||downward){
