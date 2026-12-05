@@ -43,7 +43,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private final Bundle feed;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable start = this::open;
+    private final Runnable start = this::scheduleOpen;
     private final Runnable expiry = this::retryOrFail;
     private LibVLC engine;
     private Media media;
@@ -78,7 +78,11 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private AudioManager audio;
     private boolean ownsFocus, pending, ended, interrupted;
     private float aspect;
-    private int lastFrames,lastAudioBuffers;
+    private int lastFrames, lastAudioBuffers, lastDecoded;
+    private long cadenceSince, nextStallCheck;
+    private int cadenceShown, cadenceLost, stalledWindows;
+    private boolean hasVideoOutput;
+    private String cadence;
 
     private InterlacedLive(WatchActivity host, ExoPlayer platform, PlayerView viewport, Bundle feed) {
         this.host=host; this.platform=platform; this.viewport=viewport; this.feed=feed;
@@ -90,12 +94,10 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     static boolean startLive(WatchActivity host,ExoPlayer player,PlayerView view,Bundle feed){
         if(!compatible(feed))return false;
         InterlacedLive session=attach(host,player,view,feed);
-        // IPTV starts on the same software decoder that handles interlaced and non-IDR streams.
-        session.software=true;
-        session.open();
+        session.scheduleOpen();
         return true;
     }
-    private static boolean compatible(Bundle feed){
+    static boolean compatible(Bundle feed){
         Uri uri=Uri.parse(feed.getString("url",""));
         if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
                 || feed.getBoolean("skipCompatibilityOnce")) {
@@ -178,11 +180,15 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
             if (platform.getPlayWhenReady() && output != null) {
                 org.videolan.libvlc.interfaces.IMedia.Stats stats = media.getStats();
                 int shown = stats == null ? 0 : stats.displayedPictures;
-                if (shown > lastFrames) {
+                if (stats != null) recordCadence(now, shown, stats.lostPictures);
+                // Some direct-to-surface codecs do not increment the display counter.
+                boolean directProgress = shown == 0 && !software && hasVideoOutput && stats != null
+                        && stats.decodedVideo > lastDecoded;
+                if (shown > lastFrames || directProgress) {
                     lastPresentation = now;
                     if(!feed.getBoolean("firstFrame"))PlaybackSources.rendered(host);
                     feed.putBoolean("firstFrame", true);
-                    feed.putString("videoStage", "הוצגה תמונה");
+                    feed.putString("videoStage", cadence == null ? "הוצגה תמונה" : cadence);
                 }
                 // Direct codec output on some devices does not report displayedPictures.
                 if (shown == lastFrames && now - lastPresentation >= 2000) sampleSurface(now);
@@ -190,9 +196,12 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                 if (stats != null) {
                     if (stats.demuxReadBytes > lastByteCount) lastTrafficAt = now;
                     lastByteCount = stats.demuxReadBytes;
-                    if (!software && shown > 0 && nativeFrames.stalled(now,
-                            stats.decodedVideo, shown, stats.lostPictures, fps)) {
-                        retryOrFail(); return;
+                    lastDecoded = stats.decodedVideo;
+                    if (!software && shown > 0 && now >= nextStallCheck) {
+                        nextStallCheck = now + 3500;
+                        boolean stalled = nativeFrames.stalled(now, lastDecoded, shown, stats.lostPictures, fps);
+                        stalledWindows = stalled ? stalledWindows + 1 : 0;
+                        if (stalledWindows >= 2) { retryOrFail(); return; }
                     }
                 }
                 boolean freshBytes = lastTrafficAt > 0 && now - lastTrafficAt <= 2500;
@@ -203,7 +212,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                     feed.putBoolean("firstFrame",true);
                 }
                 if(stats!=null)lastAudioBuffers=stats.playedAbuffers;
-                if (now - lastPresentation >= (freshBytes && !software ? 7000 : 22000)) {
+                if (now - lastPresentation >= (freshBytes && !software && lastFrames > 0 ? 9000 : 22000)) {
                     if (freshBytes) retryOrFail(); else fail();
                     return;
                 }
@@ -230,6 +239,24 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
         main.postDelayed(monitor, 750);
     }
 
+    private void recordCadence(long now, int shown, int lost) {
+        if (cadenceSince == 0 || shown < cadenceShown || lost < cadenceLost) {
+            cadenceSince = now;
+            cadenceShown = shown;
+            cadenceLost = lost;
+            return;
+        }
+        long elapsed = now - cadenceSince;
+        if (elapsed < 5000) return;
+        cadence = shown == 0 ? null : String.format(java.util.Locale.ROOT,
+                "%.1f FPS · %d פריימים אבדו ב־%.1f שניות",
+                (shown - cadenceShown) * 1000d / elapsed, lost - cadenceLost, elapsed / 1000d);
+        if (cadence != null) feed.putString("videoStage", cadence);
+        cadenceSince = now;
+        cadenceShown = shown;
+        cadenceLost = lost;
+    }
+
     private void sampleSurface(long now) {
         if (android.os.Build.VERSION.SDK_INT < 24 || sampling || now - sampledAt < 1200 ||
                 !output.getHolder().getSurface().isValid()) return;
@@ -249,7 +276,7 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                     lastPresentation = SystemClock.elapsedRealtime();
                     if(!feed.getBoolean("firstFrame"))PlaybackSources.rendered(host);
                     feed.putBoolean("firstFrame", true);
-                    feed.putString("videoStage", "הוצגה תמונה");
+                    feed.putString("videoStage", cadence == null ? "הוצגה תמונה" : cadence);
                 }
                 previousPixels = pixels;
             }, main);
@@ -263,7 +290,13 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
         if (!nativeStarted || software) { fail(); return; }
         software = true;
         disposeVideo();
-        open();
+        scheduleOpen();
+    }
+
+    private void scheduleOpen() {
+        // Queue behind native teardown, including a player owned by the previous activity.
+        // open() checks ended on the UI thread, so a superseded tune cannot start.
+        cleanup.execute(() -> main.post(this::open));
     }
 
     private void open() {
@@ -298,13 +331,16 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
             vout.setVideoView(output);
             MediaPlayer attempt = video;
             vout.attachViews((out,w,h,vw,vh,sn,sd)->{
-                if(ended||video != attempt||vw<=0||vh<=0) return;
-                aspect=(float)vw/vh*(sn>0 && sd>0?(float)sn/sd:1);
+                if(ended||video != attempt) return;
+                aspect=vw>0 && vh>0 ? (float)vw/vh*(sn>0 && sd>0?(float)sn/sd:1) : 0;
                 fit();
             });
             video.setEventListener(event -> {
                 if(ended || video != attempt) return;
                 switch(event.type) {
+                    case MediaPlayer.Event.Vout:
+                        hasVideoOutput = event.getVoutCount() > 0;
+                        break;
                     case MediaPlayer.Event.EncounteredError:
                                             main.removeCallbacks(expiry); main.post(expiry); break;
                     case MediaPlayer.Event.EndReached: main.post(() -> { if (!ended && video == attempt) fail(); }); break;
@@ -338,6 +374,10 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
         lastPresentation = SystemClock.elapsedRealtime();
         lastTrafficAt = 0;
         nativeFrames.reset();
+        nextStallCheck = 0;
+        stalledWindows = 0;
+        cadenceSince = 0;
+        cadence = null;
     }
     private final View.OnLayoutChangeListener resize=(v,a,b,c,d,e,f,g,h)->fit();
     private void fit() {
@@ -345,9 +385,8 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
         int w=viewport.getWidth(),h=viewport.getHeight();
         if(w<=0||h<=0) return;
         video.getVLCVout().setWindowSize(w,h);
-        if(aspect<=0) return;
-        int ow=Math.min(w,Math.round(h*aspect));
-        int oh=Math.min(h,Math.round(w/aspect));
+        int ow=aspect>0 ? Math.min(w,Math.round(h*aspect)) : -1;
+        int oh=aspect>0 ? Math.min(h,Math.round(w/aspect)) : -1;
         FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)output.getLayoutParams();
         if(p.width!=ow||p.height!=oh){p.width=ow;p.height=oh;output.setLayoutParams(p);}
     }
@@ -396,11 +435,17 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
         }
         if (output != null) viewport.removeView(output);
         output = null;
-        lastFrames = 0; lastByteCount = 0;
+        lastFrames = 0; lastByteCount = 0; lastDecoded = 0; lastAudioBuffers = 0;
+        hasVideoOutput = false; aspect = 0;
         picture = null; previousPixels = null; sampling = false; sampledAt = 0;
         deadline();
         if (oldEngine != null || oldPlayer != null || oldMedia != null) cleanup.execute(() -> {
-            try { if (oldPlayer != null) oldPlayer.release(); }
+            try {
+                if (oldPlayer != null) {
+                    try { oldPlayer.stop(); }
+                    finally { oldPlayer.release(); }
+                }
+            }
             finally {
                 try { if (oldMedia != null) oldMedia.release(); }
                 finally { if (oldEngine != null) oldEngine.release(); }
