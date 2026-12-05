@@ -129,20 +129,6 @@ final class PlaybackSources {
         ScrollView scroll = new ScrollView(host); scroll.addView(body); scroll.setFocusable(true);
         AlertDialog.Builder builder=new AlertDialog.Builder(host).setTitle("מקורות השידור המתנגן")
                 .setView(scroll).setNegativeButton("סגירה",null);
-        Bundle selected=trace.options.get(trace.current);
-        Uri uri=Uri.parse(selected.getString("url",""));
-        Bundle headers=selected.getBundle("headers");
-        if(("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme()))
-                && (headers==null||headers.isEmpty()) && !selected.containsKey("origin")){
-            builder.setPositiveButton("פתיחה ב־VLC",(dialog,which)->{
-                try{
-                    host.startActivity(new Intent(Intent.ACTION_VIEW).setPackage("org.videolan.vlc").setDataAndType(uri,"video/*"));
-                    host.finish();
-                }catch(ActivityNotFoundException|SecurityException e){
-                    Toast.makeText(host,"לא ניתן לפתוח את VLC בטלוויזיה",Toast.LENGTH_LONG).show();
-                }
-            });
-        }
         AlertDialog dialog=builder.create();
         trace.report = new WeakReference<>(body);
         trace.refresh();

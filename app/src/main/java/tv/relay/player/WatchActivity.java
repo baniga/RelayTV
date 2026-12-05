@@ -5,9 +5,9 @@ import android.content.*;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
-import org.videolan.libvlc.util.VLCVideoLayout;
-import org.videolan.libvlc.MediaPlayer;
-import org.videolan.libvlc.interfaces.IMedia;
+import androidx.media3.common.*;
+import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import java.util.*;
 import java.util.concurrent.*;
 import org.json.JSONArray;
@@ -15,14 +15,17 @@ import static tv.relay.player.Catalog.*;
 import static tv.relay.player.Channels.Channel;
 
 public final class WatchActivity extends Activity {
-    private VlcPlayback player;
-    private VLCVideoLayout surface;
+    private ExoPlayback player;
+    private SurfaceView surface;
     private MediaController controller;
     private Button tracks;
     private long progressAt, measuredAt;
     private int shownBefore, lastShown, lastLost;
     private long lastTime;
     private boolean software, picture;
+    private ExoPlayback pausedSession;
+    private long liveAnchorWall, liveAnchorMedia, previewAfter;
+    private boolean retriedInput;
     private final Runnable monitor=this::measure;
     private GuideStrip strip;
     private AlertDialog error;
@@ -78,8 +81,9 @@ public final class WatchActivity extends Activity {
         cursor=data.getInt("cursor");position=data.getLong("position");autoPlay=data.getBoolean("auto",true);
         String token=getIntent().getStringExtra("session");
         if(token!=null&&LiveSession.current!=null&&token.equals(LiveSession.current.token))session=LiveSession.current;
-        FrameLayout root=new FrameLayout(this);surface=new VLCVideoLayout(this);
-        root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout root=new FrameLayout(this);surface=new SurfaceView(this);
+        AspectRatioFrameLayout frame=new AspectRatioFrameLayout(this);
+        frame.addView(surface,new FrameLayout.LayoutParams(-1,-1));root.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         surface.setFocusable(true);
         controller=new MediaController(this);
         controller.setMediaPlayer(new Controls());
@@ -131,7 +135,7 @@ public final class WatchActivity extends Activity {
         if(options.get(index).containsKey("userPauseMs"))strip.setPlaybackPaused(true);
     }
     private void liveStrip(){
-        previews.bind(session,channel());if(active&&live)previews.resume();
+        previews.bind(session,channel());
         LiveSession.Guide cached=session.guides.get(channel());
         strip.channel(channel(),cached==null?null:cached.programs);
         timer.removeCallbacks(fetch);if(active)timer.postDelayed(fetch,180);
@@ -172,7 +176,7 @@ public final class WatchActivity extends Activity {
         discardSeek();recording=program;continuous=false;windowEnd=program==null?0:Math.min(System.currentTimeMillis()/1000,program.end);
         timer.removeCallbacks(tune);closePlayer();
         live=program==null;title=live?channel().name():program.title;failed=false;options=next;index=0;position=live?0:Math.max(0,program.start-origin())*1000;autoPlay=true;
-        if(live)previews.resume();else previews.pause();strip.mode(live,title);strip.show(false);
+        strip.mode(live,title);strip.show(false);
         if(debounce)timer.postDelayed(tune,120);else playOption();
         return true;
     }
@@ -212,7 +216,7 @@ public final class WatchActivity extends Activity {
         discardSeek();if(target<0||!active||player==null||session==null)return;
         long now=System.currentTimeMillis()/1000;target=Math.max(target,now-channel().days*86400L);
         if(ReplayTime.liveEdge(target,scrubNow)){
-            if(!live)select(null,false);strip.scrub(now);return;
+            if(!live || liveAnchorWall!=0)select(null,false);strip.scrub(now);return;
         }
         if(!live&&!failed&&player!=null&&!ArchiveDvr.shift(options.get(index))&&player.isSeekable()&&target>=origin()&&target<windowEnd
                 &&(target-origin())*1000<player.duration()){
@@ -228,9 +232,13 @@ public final class WatchActivity extends Activity {
     }
     private void closePlayer(){
         timer.removeCallbacks(monitor);
+        if(previews!=null)previews.pause();
+        pausedSession=null;
+        liveAnchorWall=0;
         if(player!=null){player.close();player=null;}
     }
-    private void playOption(){
+    private void playOption(){ retriedInput=false;startPlayback(false); }
+    private void startPlayback(boolean useSoftware){
         closePlayer();
         if(!active)return;
         Bundle feed=options.get(index);
@@ -242,33 +250,45 @@ public final class WatchActivity extends Activity {
         failed=false;
         if(session!=null)strip.error(false);
         PlaybackSources.start(this,options,index,session,cursor);
-        software=feed.getBoolean("software")||ArchiveDvr.shift(feed);
-        feed.putString("decoder",software?"LibVLC · תוכנה":"LibVLC · אוטומטי");
+        software=useSoftware;
+        feed.putString("decoder",software?"ExoPlayer · ניסיון תוכנה":"ExoPlayer · בחירה אוטומטית");
         progressAt=measuredAt=SystemClock.elapsedRealtime();
+        previewAfter=measuredAt+15000;
         lastTime=-1;shownBefore=lastShown=lastLost=0;picture=false;
-        player=new VlcPlayback(this,surface,null,new VlcPlayback.Events(){
+        player=new ExoPlayback(this,surface,null,new ExoPlayback.Events(){
             public void playing(){feed.putString("feedState",autoPlay?"מתנגן":"מושהה");PlaybackSources.update(WatchActivity.this);}
             public void ended(){
+                if(feed.containsKey("userPauseMs")){pausedSession=null;return;}
                 if(continuous && windowEnd>0 && pendingTime<0){
                     long now=System.currentTimeMillis()/1000;
                     if(ReplayTime.liveEdge(windowEnd,now))select(null,false);else openWindow(windowEnd,now);
                 }else if(live)playbackFailure("השידור החי הסתיים");
                 else {feed.putString("feedState","השידור הסתיים");PlaybackSources.update(WatchActivity.this);if(session==null)showControls();}
             }
-            public void failed(String why){playbackFailure(why);}
+            public void failed(String why){
+                if(feed.containsKey("userPauseMs")){pausedSession=null;return;}
+                if(liveAnchorWall!=0 && live && session!=null && channel().days>0 &&
+                        why.equals("ERROR_CODE_BEHIND_LIVE_WINDOW") && openWindow(livePointMs()/1000,System.currentTimeMillis()/1000))return;
+                if(!software && (why.equals("ERROR_CODE_DECODING_FAILED") || why.equals("ERROR_CODE_DECODER_INIT_FAILED"))){
+                    if(!live)position=player.time();
+                    startPlayback(true);return;
+                }
+                playbackFailure(why);
+            }
         });
-        player.open(feed,live?0:position,autoPlay,software);
+        player.open(feed,live?0:position,autoPlay,software,live);
         timer.postDelayed(monitor,1000);
     }
     private void measure(){
         if(!active||player==null||failed)return;
         long now=SystemClock.elapsedRealtime();
         Bundle feed=options.get(index);
-        IMedia.Stats stats=player.stats();
-        int shown=stats==null?0:stats.displayedPictures;
+        DecoderCounters stats=player.stats();
+        int shown=stats==null?0:stats.renderedOutputBufferCount;
         long time=player.time();
-        boolean audioOnly=player.video!=null&&player.video.isPlaying()&&player.video.getVideoTracksCount()==0&&player.video.getAudioTracksCount()>0;
-        boolean progressing=shown>lastShown || (shown==0 && player.outputs()>0 && time>lastTime && time>0);
+        boolean audioOnly=player.audioOnly();
+        boolean progressing=shown>lastShown;
+        if(!player.decoder.isEmpty())feed.putString("decoder","ExoPlayer · "+player.decoder);
         if(progressing||audioOnly){
             if(!picture){PlaybackSources.rendered(this);feed.putBoolean("firstFrame",!audioOnly);picture=true;}
             progressAt=now;
@@ -276,13 +296,27 @@ public final class WatchActivity extends Activity {
         if(!player.wantsPlay())progressAt=now;
         if(stats!=null && now-measuredAt>=3000){
             int frames=shown-shownBefore;
-            if(frames>0)feed.putString("videoStage",String.format(Locale.ROOT,"%.1f FPS · %d אבדו",frames*1000.0/(now-measuredAt),Math.max(0,stats.lostPictures-lastLost)));
-            else if(picture)feed.putString("videoStage","פלט פעיל");
-            lastLost=stats.lostPictures;shownBefore=shown;measuredAt=now;PlaybackSources.update(this);
+            int lost=Math.max(0,stats.droppedBufferCount-lastLost);
+            Format track=player.track();
+            String source=track==null?"":track.width+"×"+track.height+
+                    (track.frameRate>0?String.format(Locale.ROOT," · %.1f FPS במקור",track.frameRate):"");
+            String output=frames>0?String.format(Locale.ROOT,"%.1f FPS בפלט · %d אבדו",frames*1000.0/(now-measuredAt),lost):"קצב הפלט אינו זמין";
+            if(picture)feed.putString("videoStage",source.isEmpty()?output:source+" · "+output);
+            if(session!=null && live){
+                if(!player.wantsPlay() || !progressing || lost>1){
+                    previews.pause();previewAfter=now+15000;
+                }else if(now>=previewAfter)previews.resume();
+            }
+            lastLost=stats.droppedBufferCount;shownBefore=shown;measuredAt=now;PlaybackSources.update(this);
         }
         lastTime=time;lastShown=shown;
-        if((live || index+1<options.size()) && player.wantsPlay() && now-progressAt>=22000){
-            playbackFailure("לא התקבלה תמונה מתקדמת במשך 22 שניות");return;
+        if((live || feed.containsKey("origin") || index+1<options.size()) && player.wantsPlay() && now-progressAt>=22000){
+            if(!software && player.track()!=null && player.video.isPlaying() && player.video.getTotalBufferedDuration()>2000){
+                PlaybackSources.videoFailure(this,"ניסיון פענוח בתוכנה לאחר עצירת הווידאו");
+                if(!live)position=player.time();
+                startPlayback(true);
+            }else playbackFailure("לא התקבלה תמונה מתקדמת במשך 22 שניות");
+            return;
         }
         if(player!=null)timer.postDelayed(monitor,1000);
     }
@@ -290,13 +324,12 @@ public final class WatchActivity extends Activity {
         if(!active||failed)return;
         PlaybackSources.videoFailure(this,why);
         if(episodeOriginMs>=0){scrubFailed=true;return;}
-        Bundle feed=options.get(index);
-        if(!software && !feed.getBoolean("triedSoftware")){
-            feed.putBoolean("triedSoftware",true);feed.putBoolean("software",true);
-            if(!live && player!=null)position=player.time();
-            playOption();return;
-        }
         if(index+1<options.size()){advance();return;}
+        if(!retriedInput && !software){
+            retriedInput=true;
+            if(!live && player!=null)position=player.time();
+            startPlayback(false);return;
+        }
         failed=true;
         if(session!=null){strip.error(true);return;}
         error=new AlertDialog.Builder(this).setTitle("הניגון נעצר").setMessage(why)
@@ -312,7 +345,7 @@ public final class WatchActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();if(isFinishing())return;active=true;
-        playOption();if(session!=null&&live)previews.resume();if(session!=null)timer.postDelayed(fetch,180);timer.postDelayed(tick,8000);
+        playOption();if(session!=null)timer.postDelayed(fetch,180);timer.postDelayed(tick,8000);
     }
     @Override protected void onStop(){
         if(!live && options!=null && !options.isEmpty())ArchiveDvr.bookmark(player,options.get(index));
@@ -343,7 +376,7 @@ public final class WatchActivity extends Activity {
     private long viewedTime(){
         long paused = options.get(index).getLong("userPauseMs", -1);
         if (paused >= 0) return paused / 1000;
-        if(live)return System.currentTimeMillis()/1000;
+        if(live)return livePointMs()/1000;
         if(player!=null && options.get(index).containsKey("origin"))return ArchiveDvr.absoluteMs(player,options.get(index))/1000;
         long ms=player!=null?player.time():position;
         return origin()+Math.max(0,ms)/1000;
@@ -385,17 +418,20 @@ public final class WatchActivity extends Activity {
         strip.reading(true);synopsis=ProgramDetails.show(this,channel().name(),chosen,strip.canReplay()?()->select(chosen,false):null,null);
         synopsis.setOnDismissListener(d->{synopsis=null;strip.reading(false);});
     }
-    private long pausePointMs(Bundle feed) {
-        return live ? System.currentTimeMillis() : ArchiveDvr.absoluteMs(player,feed);
-    }
-    private boolean pauseWindowExpired(Bundle feed, long point) {
-        return player.failed() || (live && session!=null && channel().days>0 && System.currentTimeMillis()-point>3000);
+    private long livePointMs() {
+        long now=System.currentTimeMillis();
+        return liveAnchorWall==0 || player==null ? now :
+                Math.min(now,liveAnchorWall+Math.max(0,player.time()-liveAnchorMedia));
     }
 
     private void setChannelPlaying(boolean play) {
         Bundle feed = options.get(index);
         if (!play) {
-            if (!feed.containsKey("userPauseMs")) feed.putLong("userPauseMs", pausePointMs(feed));
+            if (!feed.containsKey("userPauseMs")) {
+                feed.putLong("userPauseMs",live ? livePointMs() : ArchiveDvr.absoluteMs(player,feed));
+                pausedSession=player;
+            }
+            previews.pause();
             autoPlay = false;
             
             player.pause();
@@ -406,7 +442,14 @@ public final class WatchActivity extends Activity {
         feed.remove("userPauseMs");
         autoPlay = true;
         if (session != null) strip.setPlaybackPaused(false);
-        if (point >= 0 && pauseWindowExpired(feed, point)) {
+        boolean held=pausedSession==player && !player.failed() &&
+                (!live && !ArchiveDvr.shift(feed) || player.holdsPause());
+        pausedSession=null;
+        if (point >= 0 && held && live) {
+            liveAnchorWall=point;
+            liveAnchorMedia=player.time();
+        }
+        if (point >= 0 && !held) {
             long now = System.currentTimeMillis() / 1000;
             if (live && session != null && channel().days > 0 && openWindow(point / 1000, now)) return;
             if (ArchiveDvr.shift(feed)) {
@@ -420,7 +463,11 @@ public final class WatchActivity extends Activity {
                 return;
             }
         }
-        if(failed)playOption();else player.play();
+        measuredAt=progressAt=SystemClock.elapsedRealtime();
+        DecoderCounters stats=player.stats();
+        if(stats!=null){shownBefore=lastShown=stats.renderedOutputBufferCount;lastLost=stats.droppedBufferCount;}
+        previewAfter=measuredAt+15000;
+        if(failed || player.failed())playOption();else player.play();
     }
 
     private boolean pauseKey(KeyEvent event) {
@@ -462,17 +509,25 @@ public final class WatchActivity extends Activity {
     }
     private void chooseTracks(){
         if(player==null||player.video==null)return;
-        VlcPlayback owner=player;
+        ExoPlayback owner=player;
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
-        MediaPlayer.TrackDescription[] audio=owner.video.getAudioTracks(), subtitles=owner.video.getSpuTracks();
-        if(audio!=null)for(MediaPlayer.TrackDescription track:audio){
-            if(track.id<0)continue;
-            labels.add("שמע · "+track.name+(track.id==owner.video.getAudioTrack()?" ✓":""));
-            actions.add(()->owner.video.setAudioTrack(track.id));
+        boolean subtitles=false;
+        for(Tracks.Group group:owner.video.getCurrentTracks().getGroups()){
+            int type=group.getType();
+            if(type!=C.TRACK_TYPE_AUDIO && type!=C.TRACK_TYPE_TEXT)continue;
+            for(int i=0;i<group.length;i++){
+                if(!group.isTrackSupported(i))continue;
+                Format format=group.getTrackFormat(i);final int index=i;
+                String name=format.label!=null?format.label:format.language!=null?format.language:Integer.toString(i+1);
+                labels.add((type==C.TRACK_TYPE_AUDIO?"שמע · ":"כתוביות · ")+name+(group.isTrackSelected(i)?" ✓":""));
+                actions.add(()->owner.video.setTrackSelectionParameters(owner.video.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(type,false).setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(),index)).build()));
+                subtitles|=type==C.TRACK_TYPE_TEXT;
+            }
         }
-        if(subtitles!=null)for(MediaPlayer.TrackDescription track:subtitles){
-            labels.add("כתוביות · "+track.name+(track.id==owner.video.getSpuTrack()?" ✓":""));
-            actions.add(()->owner.video.setSpuTrack(track.id));
+        if(subtitles){
+            labels.add("כיבוי כתוביות");
+            actions.add(()->owner.video.setTrackSelectionParameters(owner.video.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()));
         }
         if(labels.isEmpty()){Toast.makeText(this,"אין רצועות זמינות",Toast.LENGTH_SHORT).show();return;}
         new AlertDialog.Builder(this).setTitle("שמע וכתוביות").setItems(labels.toArray(new String[0]),

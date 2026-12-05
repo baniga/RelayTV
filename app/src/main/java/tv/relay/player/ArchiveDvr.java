@@ -30,10 +30,10 @@ final class ArchiveDvr {
         return link.substring(0,m.start(2))+value+link.substring(m.end(2));
     }
 
-    static long absoluteMs(VlcPlayback player, Bundle feed) {
+    static long absoluteMs(ExoPlayback player, Bundle feed) {
         return feed.getLong("origin") * 1000L + (player == null ? 0 : player.time());
     }
-    static void bookmark(VlcPlayback player, Bundle feed) {
+    static void bookmark(ExoPlayback player, Bundle feed) {
         if (player != null && shift(feed)) feed.putLong("dvrResumeMs", absoluteMs(player, feed));
     }
     static boolean resume(Bundle feed){

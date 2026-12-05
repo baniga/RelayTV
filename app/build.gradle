@@ -12,15 +12,15 @@ if (telegramId || telegramHash) {
 android {
     buildFeatures { buildConfig true }
     namespace 'tv.relay.player'
-    compileSdk 35
+    compileSdk 36
     buildToolsVersion '35.0.0'
     defaultConfig {
         applicationId 'tv.relay.player.community'
         testInstrumentationRunner 'tv.relay.player.PlaybackProbe'
         minSdk 23
         targetSdk 35
-        versionCode 45
-        versionName '1.14.15'
+        versionCode 46
+        versionName '1.14.16'
         buildConfigField 'String', 'TELEGRAM_APP', '"' + (telegramId ? telegramId + ':' + telegramHash : '') + '"'
     }
     splits {
@@ -40,7 +40,10 @@ dependencies {
     implementation('io.github.tdlib-android:core:0.1.1@aar') { transitive = false }
     implementation 'com.google.mlkit:translate:17.0.3'
     implementation 'com.google.zxing:core:3.4.1'
-    implementation 'org.videolan.android:libvlc-all:3.6.5'
+    def media3 = '1.11.1'
+    for (module in ['exoplayer','exoplayer-hls','exoplayer-dash','exoplayer-rtsp','exoplayer-smoothstreaming','ui']) {
+        implementation "androidx.media3:media3-${module}:${media3}"
+    }
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250107'
 }

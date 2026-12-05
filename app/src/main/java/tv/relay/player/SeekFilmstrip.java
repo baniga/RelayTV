@@ -30,7 +30,7 @@ final class SeekFilmstrip extends FrameLayout {
     private final Set<Long> attempted=new HashSet<>();
     private final LruCache<Long,Bitmap> cache=new LruCache<>(45);
     private final SimpleDateFormat clock=new SimpleDateFormat("HH:mm:ss",Locale.ROOT);
-    private VlcPlayback decoder;
+    private ExoPlayback decoder;
     private TextureView texture;
     private long loading=-1,selected=-1;
     private boolean released,centerReady,wall;
@@ -88,7 +88,7 @@ final class SeekFilmstrip extends FrameLayout {
                 public void onSurfaceTextureAvailable(SurfaceTexture buffer,int w,int h){
                     if(texture!=view)return;
                     try{
-                        decoder=new VlcPlayback(getContext(),null,view,new VlcPlayback.Events(){
+                        decoder=new ExoPlayback(getContext(),null,view,new ExoPlayback.Events(){
                             public void playing(){}
                             public void ended(){}
                             public void failed(String reason){ui.post(()->{if(texture==view)finishFrame(null);});}
@@ -98,7 +98,7 @@ final class SeekFilmstrip extends FrameLayout {
                             option.putString("url",ArchiveDvr.urlAt(option,option.getLong("origin")+offset/1000));
                             offset=0;
                         }
-                        decoder.open(option,offset,true,false);
+                        decoder.open(option,offset,true,false,false);
                     }catch(RuntimeException unsupported){ui.post(()->{if(texture==view)finishFrame(null);});}
                 }
                 public void onSurfaceTextureSizeChanged(SurfaceTexture b,int w,int h){}
