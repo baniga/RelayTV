@@ -18,9 +18,17 @@ android {
         applicationId 'tv.relay.player.community'
         minSdk 23
         targetSdk 35
-        versionCode 41
-        versionName '1.14.11'
+        versionCode 42
+        versionName '1.14.12'
         buildConfigField 'String', 'TELEGRAM_APP', '"' + (telegramId ? telegramId + ':' + telegramHash : '') + '"'
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+            universalApk true
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

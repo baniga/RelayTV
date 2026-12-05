@@ -20,6 +20,20 @@ public class ReleaseUpdatesTest {
         assertThrows(IOException.class,()->new ReleaseUpdates(ReleaseUpdates.PERSONAL).select(json,"1.9.9"));
         assertThrows(IOException.class,()->c.select(json.put("prerelease",true),"1.9.9"));
     }
+    @Test public void prefersTheDeviceAbiRegardlessOfAssetOrder()throws Exception{
+        for(String pkg:new String[]{ReleaseUpdates.COMMUNITY,ReleaseUpdates.PERSONAL}){
+            String name=new ReleaseUpdates(pkg).prefix+"1.14.0";
+            JSONObject json=release(name+".apk");JSONArray assets=json.getJSONArray("assets");
+            for(String abi:new String[]{"armeabi-v7a","arm64-v8a"}){
+                assets.put(new JSONObject(assets.getJSONObject(0).toString()).put("name",name+"-"+abi+".apk").put("id",assets.length()));
+            }
+            assertEquals(2,new ReleaseUpdates(pkg,"arm64-v8a","armeabi-v7a").select(json,"1.13.0").id);
+            assertEquals(1,new ReleaseUpdates(pkg,"armeabi-v7a").select(json,"1.13.0").id);
+            assertEquals(12,new ReleaseUpdates(pkg,"x86_64","arm64-v8a").select(json,"1.13.0").id);
+            assets.remove(2);
+            assertEquals(12,new ReleaseUpdates(pkg,"arm64-v8a").select(json,"1.13.0").id);
+        }
+    }
     @Test public void rejectsUnexpectedDigestsAndRedirects()throws Exception {
         JSONObject json=release("RelayTV-Transit-Lab-1.14.0.apk");
         json.getJSONArray("assets").getJSONObject(0).put("digest","sha256:0123");

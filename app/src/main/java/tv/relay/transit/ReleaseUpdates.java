@@ -15,7 +15,13 @@ final class ReleaseUpdates {
     private static final Pattern VERSION = Pattern.compile("v?(0|[1-9][0-9]{0,6})\\.(0|[1-9][0-9]{0,6})\\.(0|[1-9][0-9]{0,6})");
     final String repository, prefix;
     final boolean personal;
+    private final String[] supportedAbis;
+
     ReleaseUpdates(String pkg) {
+        this(pkg, android.os.Build.SUPPORTED_ABIS);
+    }
+    ReleaseUpdates(String pkg, String... abis) {
+        supportedAbis = abis == null ? new String[0] : abis.clone();
         personal = PERSONAL.equals(pkg);
         if (!personal && !COMMUNITY.equals(pkg)) throw new IllegalArgumentException("Unknown update channel");
         repository = personal ? "baniga/RelayTV-Private" : "baniga/RelayTV";
@@ -45,8 +51,18 @@ final class ReleaseUpdates {
         String tag=release.getString("tag_name");
         if (compare(tag,installed)<=0) return null;
         String version=tag.startsWith("v")?tag.substring(1):tag;
-        String filename=prefix+version+".apk";
         JSONArray assets=release.getJSONArray("assets");
+        for(String abi:supportedAbis){
+            if(!"arm64-v8a".equals(abi) && !"armeabi-v7a".equals(abi))break;
+            Asset match=find(assets,version,prefix+version+"-"+abi+".apk");
+            if(match!=null)return match;
+        }
+        Asset universal=find(assets,version,prefix+version+".apk");
+        if(universal!=null)return universal;
+        throw new IOException("הגרסה פורסמה אך קובץ ההתקנה למהדורה זו עדיין אינו זמין.");
+    }
+
+    private Asset find(JSONArray assets,String version,String filename) throws JSONException,IOException {
         for (int i=0;i<assets.length();i++) {
             JSONObject item=assets.getJSONObject(i);
             if (!filename.equals(item.getString("name")) || !"uploaded".equals(item.optString("state"))) continue;
@@ -56,7 +72,7 @@ final class ReleaseUpdates {
                 throw new IOException("פרטי קובץ העדכון אינם תקינים.");
             return new Asset(version,id,size,digest);
         }
-        throw new IOException("הגרסה פורסמה אך קובץ ההתקנה למהדורה זו עדיין אינו זמין.");
+        return null;
     }
 
     static String read(InputStream source,int limit) throws IOException {
