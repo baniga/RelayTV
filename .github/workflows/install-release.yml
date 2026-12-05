@@ -1,0 +1,87 @@
+name: Verify and publish signed RelayTV
+on:
+  push:
+    branches: [packaging/live-recovery-1.14.18]
+    paths: [.github/workflows/install-release.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EDITION: Community
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Boot Android 10
+        run: |
+          set -eu
+          sudo chmod 666 /dev/kvm
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'system-images;android-29;google_apis;x86_64' emulator >/tmp/sdk.log
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME/relay.avd"
+          printf '%s\n' avd.ini.encoding=UTF-8 "path=$ANDROID_AVD_HOME/relay.avd" target=android-29 > "$ANDROID_AVD_HOME/relay.ini"
+          printf '%s\n' AvdId=relay abi.type=x86_64 hw.cpu.arch=x86_64 hw.ramSize=2048 hw.lcd.width=1280 hw.lcd.height=720 hw.lcd.density=213 image.sysdir.1=system-images/android-29/google_apis/x86_64/ tag.id=google_apis disk.dataPartition.size=3G > "$ANDROID_AVD_HOME/relay.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -avd relay -accel on -no-window -noaudio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 >/tmp/emulator.log 2>&1 &
+          timeout 150 adb wait-for-device || { tail -30 /tmp/emulator.log; exit 1; }
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 2; done'
+          adb shell input keyevent 224
+          adb shell wm dismiss-keyguard
+      - name: Verify the build and recover the signed APKs
+        run: |
+          set -eu
+          gh run download 47564709868 -n "apks-$EDITION" -D unsigned
+          sha256sum --check <<'HASHES'
+          034ad1c6c58c2efd6bf8b1a18f1cf23051cee21f54e819355409d4d44a990b75  unsigned/RelayTV-Community-1.14.18-arm64-v8a.apk
+          1eb36e5c8fad4101f563d7f796049238198d944e6642ea1bbe670cce882a2ae3  unsigned/RelayTV-Community-1.14.18-armeabi-v7a.apk
+          80f4e51d418c701f65e905da875509f470003e99cf4727e98b82ad50cb44f680  unsigned/RelayTV-Community-1.14.18.apk
+          HASHES
+          mkdir signed
+          for apk in unsigned/*.apk; do
+            name=$(basename "$apk")
+            base64 -d "packaging/v118-signatures/$name.zst.b64" > "packaging/v118-signatures/$name.zst"
+            zstd -qd --long=28 --patch-from="$apk" "packaging/v118-signatures/$name.zst" -o "signed/$name"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "signed/$name"
+          done
+          sha256sum --check <<'HASHES'
+          20d9026922b3e05a6190bb47880d13f2ed0ddc2b20dc14b2d407286f05855804  signed/RelayTV-Community-1.14.18-arm64-v8a.apk
+          f777da87494cc4dd54d7930f9d223d401eba41f75197c5be41b1b270ee277309  signed/RelayTV-Community-1.14.18-armeabi-v7a.apk
+          bd5d5e93a9ea882a1264606a338aa520f4a8c0d32c6ec6ce4e8bfbde3bd05934  signed/RelayTV-Community-1.14.18.apk
+          HASHES
+      - name: Verify an in-place Android TV upgrade
+        run: |
+          set -eu
+          gh release download v1.14.17 -p "RelayTV-$EDITION-1.14.17.apk" -O baseline.apk
+          adb install -g baseline.apk
+          package=tv.relay.player.community
+          if test "$EDITION" = Transit-Lab; then package=tv.relay.player.transitlab; fi
+          old=$(adb shell dumpsys package "$package" | sed -n 's/.*userId=//p' | head -1)
+          adb install -r "signed/RelayTV-$EDITION-1.14.18.apk"
+          test -n "$old" && test "$old" = "$(adb shell dumpsys package "$package" | sed -n 's/.*userId=//p' | head -1)"
+          adb shell dumpsys package "$package" | grep -F 'versionName=1.14.18'
+          adb shell am start -W -n "$package/tv.relay.player.MainActivity" | grep 'Status: ok'
+          sleep 3
+          adb shell pidof "$package"
+      - name: Publish stable release and check update manifest
+        run: |
+          set -eu
+          gh release create v1.14.18 --draft --target 3c25cb2beb6d0dc5a8b192a9771e12cc393b520b --title "RelayTV $EDITION 1.14.18" --notes-file packaging/v118-signatures/notes.txt signed/*.apk
+          gh release edit v1.14.18 --draft=false --prerelease=false --latest
+          if test "$EDITION" = Transit-Lab; then
+            reader=$(unzip -p baseline.apk assets/updates/reader)
+            echo "::add-mask::$reader"
+            export GH_TOKEN="$reader"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          python3 - <<'PYTHON'
+          import hashlib,json,pathlib
+          r=json.load(open('latest.json'))
+          assert r['tag_name']=='v1.14.18' and not r['draft'] and not r['prerelease']
+          assert {a['name']:a['digest'] for a in r['assets']}=={p.name:'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('signed').glob('*.apk')}
+          PYTHON
