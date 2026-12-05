@@ -519,7 +519,7 @@ public final class WatchActivity extends Activity {
             return true;
         }
         if(session==null){
-            if(k==KeyEvent.KEYCODE_CAPTIONS||k==KeyEvent.KEYCODE_AUDIO_TRACK){
+            if(k==KeyEvent.KEYCODE_CAPTIONS||k==KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK){
                 if(down&&event.getRepeatCount()==0)chooseTracks();return true;
             }
             if(center && !controller.isShowing() && getCurrentFocus()!=tracks){if(!down)showControls();return true;}
@@ -529,7 +529,7 @@ public final class WatchActivity extends Activity {
             }
             return super.dispatchKeyEvent(event);
         }
-        if(k==KeyEvent.KEYCODE_CAPTIONS||k==KeyEvent.KEYCODE_AUDIO_TRACK){
+        if(k==KeyEvent.KEYCODE_CAPTIONS||k==KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK){
             if(down&&event.getRepeatCount()==0)chooseTracks();return true;
         }
         switch(k){
