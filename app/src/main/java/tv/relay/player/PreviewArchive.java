@@ -1,11 +1,21 @@
 package tv.relay.player;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.effect.Presentation;
+import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.inspector.frame.FrameExtractor;
+import com.google.common.util.concurrent.ListenableFuture;
+import java.util.concurrent.*;
 import androidx.media3.common.util.UriUtil;
 import androidx.media3.datasource.*;
 import androidx.media3.exoplayer.hls.playlist.*;
@@ -18,12 +28,12 @@ final class PreviewArchive {
     interface Current { boolean valid(); }
     final LiveSession session;
     final Channels.Channel channel;
-    final File temp;
+    final Context context;
     private HlsMediaPlaylist playlist;
     private long start;
     private DefaultHttpDataSource.Factory http;
 
-    PreviewArchive(LiveSession s,Channels.Channel c,File temp){session=s;channel=c;this.temp=temp;}
+    PreviewArchive(LiveSession s,Channels.Channel c,Context context){session=s;channel=c;this.context=context.getApplicationContext();}
 
     Bitmap frame(long time,Current current) throws IOException {
         return frame(time,current,false);
@@ -53,7 +63,7 @@ final class PreviewArchive {
             if(manifest instanceof HlsMultivariantPlaylist){
                 HlsMultivariantPlaylist.Variant best=null;
                 for(HlsMultivariantPlaylist.Variant variant:((HlsMultivariantPlaylist)manifest).variants){
-                    if(best==null || variant.format.bitrate>0 && variant.format.bitrate<best.format.bitrate)best=variant;
+                    if(best==null || variant.format.bitrate>0 && (best.format.bitrate<=0 || variant.format.bitrate<best.format.bitrate))best=variant;
                 }
                 if(best==null)return null;
                 manifest=readList(best.url,current);
@@ -72,19 +82,43 @@ final class PreviewArchive {
             if(seg.hasGapTag || seg.drmInitData!=null || seg.fullSegmentEncryptionKeyUri!=null || seg.initializationSegment!=null)return null;
             Uri uri=UriUtil.resolveToUri(playlist.baseUri,seg.url);
             DataSpec spec=new DataSpec.Builder().setUri(uri).setPosition(seg.byteRangeOffset).setLength(seg.byteRangeLength).build();
-            File f=File.createTempFile("seek-frame-",".ts",temp);
+            File f=File.createTempFile("seek-frame-",".ts",context.getCacheDir());
             try{
                 try(OutputStream out=new FileOutputStream(f)){read(spec,current,out,3*1024*1024);}
                 if(!current.valid())return null;
+                long us=target-seg.relativeStartTimeUs;
                 MediaMetadataRetriever r=new MediaMetadataRetriever();
                 try(FileInputStream in=new FileInputStream(f)){
                     r.setDataSource(in.getFD());
-                    long us=target-seg.relativeStartTimeUs;
-                    return scaled(r,us);
+                    Bitmap image=scaled(r,us);
+                    if(image!=null)return image;
+                }catch(RuntimeException unsupported){
+                    // Some TV firmware cannot read standalone MPEG-TS segments.
                 }finally{r.release();}
+                return current.valid()?decodeSegment(f,us/1000,current):null;
             }finally{f.delete();}
         }
         return null;
+    }
+    private Bitmap decodeSegment(File file,long ms,Current current)throws IOException{
+        int flags=DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS|DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES;
+        DefaultMediaSourceFactory media=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context),
+                new DefaultExtractorsFactory().setTsExtractorFlags(flags));
+        try(FrameExtractor extractor=new FrameExtractor.Builder(context,MediaItem.fromUri(Uri.fromFile(file)))
+                .setMediaSourceFactory(media).setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                .setEffects(Collections.singletonList(Presentation.createForHeight(126))).build()){
+            ListenableFuture<FrameExtractor.Frame> result=extractor.getFrame(ms);
+            long until=android.os.SystemClock.elapsedRealtime()+3500;
+            try{
+                while(current.valid() && android.os.SystemClock.elapsedRealtime()<until){
+                    try{return result.get(100,TimeUnit.MILLISECONDS).bitmap;}
+                    catch(TimeoutException pending){/* Recheck cancellation between waits. */}
+                }
+                return null;
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+            catch(ExecutionException unsupported){return null;}
+            finally{result.cancel(false);}
+        }
     }
     private Bitmap scaled(MediaMetadataRetriever r,long us){
         if(Build.VERSION.SDK_INT>=27)return r.getScaledFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,224,126);

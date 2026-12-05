@@ -201,7 +201,7 @@ public final class PlaybackProbe extends Instrumentation {
                 throw new AssertionError("Filmstrip missed a memory hit");
             strip.hide();return null;
         });
-        PreviewArchive archive=new PreviewArchive(session,channel,getTargetContext().getCacheDir());
+        PreviewArchive archive=new PreviewArchive(session,channel,getTargetContext());
         long first=now-now%300-300+5;
         long before=SystemClock.elapsedRealtime();
         android.graphics.Bitmap a=archive.frame(first,()->true);

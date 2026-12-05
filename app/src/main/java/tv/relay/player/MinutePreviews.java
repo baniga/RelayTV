@@ -13,6 +13,7 @@ import java.util.concurrent.*;
 final class MinutePreviews {
     interface Result { void ready(Bitmap image,boolean mayOpenPlayer); }
     private final File root;
+    private final Context app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final LruCache<Long,Bitmap> frames=new LruCache<>(32);
@@ -26,7 +27,7 @@ final class MinutePreviews {
     private Channels.Channel channel;
     private PreviewArchive archive;
     private final Runnable next=this::next;
-    MinutePreviews(Context c){root=new File(c.getCacheDir(),"preview-minutes-v1");}
+    MinutePreviews(Context c){app=c.getApplicationContext();root=new File(c.getCacheDir(),"preview-minutes-v1");}
     static long slot(long seconds){return (seconds+15)/30*30;}
     Bitmap get(long seconds){return frames.get(slot(seconds));}
     void bind(LiveSession s,Channels.Channel c){
@@ -35,7 +36,7 @@ final class MinutePreviews {
         checked=retryAfter=0;lastCapture=Long.MIN_VALUE;spare=false;
         Catalog.Item item=new Catalog.Item();item.url=s.provider.store.dir.getName()+"/"+Channels.anchor(c.primary());
         directory=new File(root,Channels.anchor(item).substring(2));
-        archive=new PreviewArchive(s,c,root.getParentFile());
+        archive=new PreviewArchive(s,c,app);
         io.execute(()->clean(System.currentTimeMillis()/1000));
     }
     void capture(SurfaceView surface,long seconds){
@@ -85,14 +86,15 @@ final class MinutePreviews {
         if(!interactive)busy=true;
         io.execute(()->{
             Bitmap bitmap=null;boolean permitted=cachedPermit;long now=System.currentTimeMillis()/1000;
-            boolean requested=false;
+            boolean requested=false,checkedCapacity=false;
+            long started=SystemClock.elapsedRealtime();
             try{
                 if(ticket==generation){
                     File file=new File(dir,key+".jpg");
                     if(file.isFile())bitmap=BitmapFactory.decodeFile(file.getPath());
                     if(bitmap==null && ticket==generation){
                         if(!s.provider.source.xc())permitted=true;
-                        else if(now>=expiry)permitted=s.provider.sparePreviewConnection();
+                        else if(now>=expiry){permitted=s.provider.sparePreviewConnection();checkedCapacity=true;}
                         if(permitted && ticket==generation){
                             requested=true;bitmap=source.frame(key,()->generation==ticket);
                             if(bitmap!=null && generation==ticket)save(dir,key,bitmap);
@@ -100,16 +102,17 @@ final class MinutePreviews {
                     }
                 }
             }catch(IOException|RuntimeException ignored){}
-            Bitmap image=bitmap;boolean allow=permitted,network=requested;
+            Bitmap image=bitmap;boolean allow=permitted,network=requested,refreshCapacity=checkedCapacity;
+            long cooldown=Math.max(2000,Math.min(12000,(SystemClock.elapsedRealtime()-started)*8));
             ui.post(()->{
                 if(!interactive)busy=false;
                 if(closed||generation!=ticket)return;
-                if(network||image==null){checked=now+60;spare=allow;}
+                if(refreshCapacity){checked=now+60;spare=allow;}
                 if(image!=null)remember(key,image);
                 if(callback!=null)callback.ready(image,allow);
                 else{
                     if(image==null){retryAfter=now+(allow?30:60);if(network)completed.add(key);}
-                    schedule(network?12000:500);
+                    schedule(network?cooldown:500);
                 }
             });
         });
