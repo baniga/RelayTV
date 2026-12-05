@@ -28,7 +28,10 @@ final class SourceFormKeys {
         field.setNextFocusDownId(next.getId());
         field.setNextFocusForwardId(next.getId());
         boolean last=!(next instanceof EditText);
-        if(last)next.setNextFocusUpId(field.getId());
+        if(last){
+            next.setFocusableInTouchMode(true);
+            next.setNextFocusUpId(field.getId());
+        }
         int action=last?EditorInfo.IME_ACTION_DONE:EditorInfo.IME_ACTION_NEXT;
         field.setImeOptions(action | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setOnKeyListener((v,key,e)->{
