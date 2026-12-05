@@ -43,9 +43,13 @@ final class ReplayShelf extends LinearLayout {
     ReplayShelf(Context ctx,Provider provider,List<Channel> scope,String scopeName,Actions actions){
         super(ctx);this.actions=actions;for(Channel c:scope)if(c.days>0)channels.add(c);
         setOrientation(VERTICAL);setLayoutDirection(View.LAYOUT_DIRECTION_LTR);setBackgroundColor(0xff10151c);
-        LinearLayout head=new LinearLayout(ctx);head.setGravity(Gravity.CENTER_VERTICAL);addView(head,new LayoutParams(-1,dp(41)));
+        HorizontalScrollView headerScroll=new HorizontalScrollView(ctx);
+        headerScroll.setHorizontalScrollBarEnabled(false);headerScroll.setFillViewport(true);
+        headerScroll.setFocusable(false);addView(headerScroll,new LayoutParams(-1,dp(41)));
+        LinearLayout head=new LinearLayout(ctx);head.setGravity(Gravity.CENTER_VERTICAL);
+        headerScroll.addView(head,new HorizontalScrollView.LayoutParams(-2,-1));
         button(head,"חזרה",actions::back);button(head,"חיפוש תוכנית",this::search);genreButton=button(head,"קטגוריית תוכנית",this::chooseGenre);
-        genreButton.setMaxWidth(dp(160));button(head,scopeName,actions::scope);
+        genreButton.setFocusableInTouchMode(true);genreButton.setMaxWidth(dp(160));button(head,scopeName,actions::scope);
         TextView title=text(25,PAPER,true);title.setText("ספריית צפייה חוזרת");head.addView(title,new LayoutParams(0,-1,1));
         LinearLayout hero=new LinearLayout(ctx);hero.setGravity(Gravity.CENTER_VERTICAL);hero.setPadding(dp(18),dp(10),dp(18),dp(10));
         GradientDrawable heroBg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff342a43,0xff352a35,0xff1d2831});heroBg.setCornerRadius(dp(13));hero.setBackground(heroBg);

@@ -181,10 +181,19 @@ public final class PlaybackProbe extends Instrumentation {
                         ((MediaGrid)field(main,"mediaGrid")).getCount()==1,"Provider title was replaced");
             }
             results.putBoolean("providerVod",true);
-            replayCategories(main,provider,results);
         }finally{runOnMainSync(main::finish);waitForIdleSync();}
     }
-    private void replayCategories(MainActivity main,Field provider,Bundle results)throws Exception{
+    private void replayCategories(Bundle results)throws Exception{
+        Context ctx=getTargetContext();
+        ctx.getSharedPreferences("release-terms",0).edit().putInt("version",1).commit();
+        MainActivity main=(MainActivity)startActivitySync(new Intent(ctx,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            until(main::hasWindowFocus,"Catch-up activity did not reach foreground");
+            checkReplayCategories(main,results);
+        }finally{runOnMainSync(main::finish);waitForIdleSync();}
+    }
+    private void checkReplayCategories(MainActivity main,Bundle results)throws Exception{
+        Field provider=MainActivity.class.getDeclaredField("provider");provider.setAccessible(true);
         Catalog.Source source=new Catalog.Source();source.local="genre-fixture.m3u";source.name="Replay test";
         try(PrintWriter w=new PrintWriter(new File(getTargetContext().getFilesDir(),source.local),"UTF-8")){
             w.println("#EXTM3U");w.println("#EXTINF:-1 catchup=\"shift\" catchup-days=\"2\" group-title=\"News\",Replay channel");
@@ -207,7 +216,12 @@ public final class PlaybackProbe extends Instrumentation {
         });
         until(()->((java.util.List<?>)field(shelf,"cards")).size()==2,"Missing cached programmes");
         setInTouchMode(false);waitForIdleSync();
-        onUi(()->{if(!((android.view.View)field(shelf,"genreButton")).requestFocus())throw new AssertionError("Genre filter cannot take focus");return null;});
+        android.view.View filter=onUi(()->(android.view.View)field(shelf,"genreButton"));
+        until(()->filter.isShown()&&filter.getWidth()>0&&main.hasWindowFocus(),"Catch-up filter is not visible in active window");
+        onUi(()->{
+            if(!filter.requestFocus())throw new AssertionError("Genre filter cannot take focus: "+filter+" touch="+filter.isInTouchMode()+" focus="+main.getCurrentFocus());
+            return null;
+        });
         sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);waitForIdleSync();
         until(()->!main.hasWindowFocus(),"Category picker did not open");
         // The TV programme list owns focus, with All categories initially selected.
@@ -411,6 +425,7 @@ public final class PlaybackProbe extends Instrumentation {
     @Override public void onStart(){
         Bundle out=new Bundle(); int status=0;
         try{
+            replayCategories(out);
             String origin="http://127.0.0.1:18878/";
             for(String route:new String[]{"live","archive","vod","telegram"}){
                 try{
