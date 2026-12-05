@@ -26,7 +26,14 @@ public final class WatchActivity extends Activity {
     private boolean software, picture;
     private ExoPlayback pausedSession;
     private long liveAnchorWall, liveAnchorMedia, previewAfter;
-    private boolean retriedInput;
+    private boolean retriedInput, reconnectPending, suspendBackfill;
+    private int liveRetries;
+    private long healthySince;
+    private final Runnable reconnect=this::reconnectLive;
+    private void reconnectLive(){
+        reconnectPending=false;
+        if(active && live && autoPlay && !options.get(index).containsKey("userPauseMs"))startPlayback(false);
+    }
     private final Runnable monitor=this::measure;
     private GuideStrip strip;
     private AlertDialog error;
@@ -235,13 +242,13 @@ public final class WatchActivity extends Activity {
         continuous=true;return true;
     }
     private void closePlayer(){
-        timer.removeCallbacks(monitor);
+        timer.removeCallbacks(monitor);timer.removeCallbacks(reconnect);reconnectPending=false;
         if(previews!=null)previews.pause();
         pausedSession=null;
         liveAnchorWall=0;
         if(player!=null){player.close();player=null;}
     }
-    private void playOption(){ retriedInput=false;startPlayback(false); }
+    private void playOption(){retriedInput=false;liveRetries=0;suspendBackfill=false;startPlayback(false);}
     private void startPlayback(boolean useSoftware){
         closePlayer();
         if(!active)return;
@@ -257,7 +264,7 @@ public final class WatchActivity extends Activity {
         software=useSoftware;
         feed.putString("decoder",software?"ExoPlayer · ניסיון תוכנה":"ExoPlayer · בחירה אוטומטית");
         progressAt=measuredAt=SystemClock.elapsedRealtime();
-        previewAfter=measuredAt+15000;
+        previewAfter=measuredAt+15000;healthySince=0;
         lastTime=-1;shownBefore=lastShown=lastLost=0;picture=false;
         player=new ExoPlayback(this,surface,null,new ExoPlayback.Events(){
             public void playing(){feed.putString("feedState",autoPlay?"מתנגן":"מושהה");PlaybackSources.update(WatchActivity.this);}
@@ -294,8 +301,16 @@ public final class WatchActivity extends Activity {
         boolean audioOnly=player.audioOnly();
         boolean progressing=shown>lastShown;
         if(!player.decoder.isEmpty())feed.putString("decoder","ExoPlayer · "+player.decoder);
-        if(progressing||audioOnly){
-            if(!picture){PlaybackSources.rendered(this);feed.putBoolean("firstFrame",!audioOnly);picture=true;}
+        boolean audioProgress=audioOnly && !feed.getBoolean("firstFrame") && time>lastTime;
+        if(live){
+            if(player.wantsPlay() && (progressing||audioProgress)){
+                if(healthySince==0)healthySince=now;
+                if(now-healthySince>=30000)liveRetries=0;
+            }else healthySince=0;
+        }
+        if(progressing||audioProgress){
+            if(!picture){PlaybackSources.rendered(this);picture=true;}
+            if(progressing)feed.putBoolean("firstFrame",true);
             progressAt=now;
         }
         if(session!=null && progressing && !filmstrip.isOpen() && player.video.isPlaying())
@@ -312,27 +327,35 @@ public final class WatchActivity extends Activity {
             if(session!=null && live){
                 if(!player.video.isPlaying() || !progressing || lost>1 || player.video.getTotalBufferedDuration()<3000){
                     previews.pause();previewAfter=now+15000;
-                }else if(now>=previewAfter)previews.resume();
+                }else if(!suspendBackfill && now>=previewAfter)previews.resume();
             }
             lastLost=stats.droppedBufferCount;shownBefore=shown;measuredAt=now;PlaybackSources.update(this);
         }
         lastTime=time;lastShown=shown;
-        if((live || feed.containsKey("origin") || index+1<options.size()) && player.wantsPlay() && now-progressAt>=22000){
-            if(!software && player.track()!=null && player.video.isPlaying() && player.video.getTotalBufferedDuration()>2000){
+        if((live || feed.containsKey("origin") || index+1<options.size()) && player.wantsPlay() && now-progressAt>=(live && picture?12000:22000)){
+            if((!live || liveRetries>0) && !software && player.track()!=null && player.video.isPlaying() && player.video.getTotalBufferedDuration()>2000){
                 PlaybackSources.videoFailure(this,"ניסיון פענוח בתוכנה לאחר עצירת הווידאו");
                 if(!live)position=player.time();
                 startPlayback(true);
-            }else playbackFailure("לא התקבלה תמונה מתקדמת במשך 22 שניות");
+            }else playbackFailure("השידור הפסיק להתקדם");
             return;
         }
         if(player!=null)timer.postDelayed(monitor,1000);
     }
     private void playbackFailure(String why){
-        if(!active||failed)return;
+        if(!active||failed||reconnectPending)return;
         PlaybackSources.videoFailure(this,why);
         if(episodeOriginMs>=0){scrubFailed=true;return;}
         if(index+1<options.size()){advance();return;}
-        if(!retriedInput && !software){
+        if(live && autoPlay && liveRetries<5){
+            suspendBackfill=true;
+            if(previews!=null)previews.pause();
+            timer.removeCallbacks(monitor);
+            reconnectPending=true;
+            timer.postDelayed(reconnect,500L<<liveRetries++);
+            return;
+        }
+        if(!live && !retriedInput && !software){
             retriedInput=true;
             if(!live && player!=null)position=player.time();
             startPlayback(false);return;
@@ -474,7 +497,7 @@ public final class WatchActivity extends Activity {
         measuredAt=progressAt=SystemClock.elapsedRealtime();
         DecoderCounters stats=player.stats();
         if(stats!=null){shownBefore=lastShown=stats.renderedOutputBufferCount;lastLost=stats.droppedBufferCount;}
-        previewAfter=measuredAt+15000;
+        previewAfter=measuredAt+15000;healthySince=0;
         if(failed || player.failed())playOption();else player.play();
     }
 

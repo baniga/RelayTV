@@ -53,7 +53,9 @@ final class MinutePreviews {
             },ui);
         }catch(IllegalArgumentException e){capturing=false;}
     }
-    void resume(){if(!running&&!closed&&channel!=null&&channel.days>0){running=true;schedule(1500);}}
+    // Plain playlists do not report the connection allowance. Opening catch-up in
+    // the background on a single-stream subscription can evict the live session.
+    void resume(){if(!running&&!closed&&channel!=null&&channel.days>0&&session.provider.source.xc()){running=true;schedule(1500);}}
     void pause(){if(running){running=false;if(!foreground)generation++;}ui.removeCallbacks(next);}
     void browsing(boolean on){
         if(foreground==on)return;
@@ -93,7 +95,7 @@ final class MinutePreviews {
                     File file=new File(dir,key+".jpg");
                     if(file.isFile())bitmap=BitmapFactory.decodeFile(file.getPath());
                     if(bitmap==null && ticket==generation){
-                        if(!s.provider.source.xc())permitted=true;
+                        if(!s.provider.source.xc())permitted=interactive;
                         else if(now>=expiry){permitted=s.provider.sparePreviewConnection();checkedCapacity=true;}
                         if(permitted && ticket==generation){
                             requested=true;bitmap=source.frame(key,()->generation==ticket);

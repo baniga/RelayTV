@@ -133,6 +133,41 @@ public final class PlaybackProbe extends Instrumentation {
             return null;
         });
     }
+    private void sustainedLive(String origin,Bundle out)throws Exception{
+        Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
+        Catalog.Item item=new Catalog.Item();item.name="One connection";item.days=1;
+        item.mode="shift";item.url=origin+"soak.m3u8";
+        Channels.Channel ch=new Channels.Channel(new Channels.Identity(item),item);
+        ArrayList<Channels.Channel> channels=new ArrayList<>();channels.add(ch);
+        LiveSession session=new LiveSession(new Provider(getTargetContext(),source),channels,"sustained-live");
+        session.guides.put(ch,new LiveSession.Guide(java.util.Collections.emptyList()));
+        LiveSession.current=session;
+        screen=(WatchActivity)startActivitySync(new Intent(getTargetContext(),WatchActivity.class)
+                .putExtra("live",true).putExtra("session",session.token)
+                .putParcelableArrayListExtra("options",session.options(ch,null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        moving();
+        ExoPlayback previous=onUi(this::player);
+        int reconnects=0,localSlots=0;long started=SystemClock.elapsedRealtime();
+        while(SystemClock.elapsedRealtime()-started<147000){
+            SystemClock.sleep(1500);
+            ExoPlayback current=onUi(this::player);
+            if(current!=null && current!=previous){reconnects++;previous=current;}
+            int slots=onUi(()->{
+                MinutePreviews cache=(MinutePreviews)field(screen,"previews");
+                long last=MinutePreviews.slot(System.currentTimeMillis()/1000);
+                int hits=0;for(int i=0;i<6;i++)if(cache.get(last-30*i)!=null)hits++;
+                return hits;
+            });
+            localSlots=Math.max(localSlots,slots);
+        }
+        moving();
+        String counts;
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(new java.net.URL(origin+"soak-stats").openStream()))){counts=r.readLine();}
+        if(!"2,0".equals(counts)||reconnects!=2||localSlots<2)
+            throw new AssertionError("Live recovery or preview regression: server="+counts+" reconnects="+reconnects+" slots="+localSlots);
+        out.putString("sustainedLive","147 s, two recovered interruptions, zero archive requests, "+localSlots+" live thumbnails");
+    }
+
     private void transitions(String origin,Bundle out) throws Exception {
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
         ArrayList<Channels.Channel> channels=new ArrayList<>();
@@ -298,6 +333,7 @@ public final class PlaybackProbe extends Instrumentation {
                 } finally { closeScreen(); }
             }
             try{transitions(origin,out);}finally{closeScreen();}
+            try{sustainedLive(origin,out);}finally{closeScreen();}
             status=-1;
         }catch(Throwable failure){out.putString("failure",failure.toString());android.util.Log.e("RelayPlaybackProbe","Playback test",failure);}
         finish(status,out);

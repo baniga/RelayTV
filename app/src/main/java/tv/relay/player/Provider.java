@@ -104,7 +104,7 @@ final class Provider {
     boolean sparePreviewConnection(){
         try{
             JSONObject user=((JSONObject)api("","")).getJSONObject("user_info");
-            int max=user.getInt("max_connections");return max==0||user.getInt("active_cons")<max;
+            int max=user.getInt("max_connections");return max==0 || max>Math.max(1,user.getInt("active_cons"));
         }catch(Exception e){return false;}
     }
     synchronized void prepare()throws Exception{
