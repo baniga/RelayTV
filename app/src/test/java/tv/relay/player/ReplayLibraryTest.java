@@ -33,6 +33,27 @@ public class ReplayLibraryTest {
         assertEquals("Story",latest.summary);assertEquals("https://unit.test/art.jpg",latest.art);assertEquals("Episode One",latest.episode);
         assertEquals(2,ReplayLibrary.browse(listings,"",0,now,now).size());
     }
+    @Test public void genresFilterIndividualAiringsAndCombineWithDateAndName()throws Exception{
+        Channel c=channels().get(0);
+        long now=Provider.xmlTime("20261202130000 +0000");
+        String tagged=item("guide1","02100000","02110000","Bulletin").replace("</programme>",
+                "<category lang='en'>News</category><category>Culture</category><category>חדשות</category></programme>");
+        String other=item("guide1","01100000","01110000","Bulletin").replace("</programme>","<category>Sports</category></programme>");
+        String missing=item("guide1","02080000","02090000","כאן חדשות");
+        String unknown=item("guide1","02060000","02070000","Opaque title");
+        Map<Channel,TreeMap<Long,Program>> mapped=new IdentityHashMap<>();mapped.put(c,new TreeMap<>());
+        new ArchiveXml(Collections.singletonList(c),mapped,now,"https://unit.test/guide.xml").read(
+                new ByteArrayInputStream(("<tv>"+tagged+other+missing+unknown+"</tv>").getBytes("UTF-8")));
+        Map<Channel,List<Program>> listings=Collections.singletonMap(c,new ArrayList<>(mapped.get(c).values()));
+        Set<String> choices=new HashSet<>();
+        List<ReplayLibrary.Series> hits=ReplayLibrary.browse(listings,"atlas bulletin","חדשות ואקטואליה",0,now,now,choices);
+        assertEquals(1,hits.size());assertEquals(1,hits.get(0).broadcasts.size());
+        assertEquals(Arrays.asList("חדשות ואקטואליה","תרבות ומוזיקה"),hits.get(0).newest().categories);
+        assertTrue(choices.containsAll(Arrays.asList("ספורט","תרבות ומוזיקה","ללא סיווג")));
+        assertTrue(ReplayLibrary.browse(listings,"","ספורט",now-8640,now,now,choices).isEmpty());
+        assertEquals(1,ReplayLibrary.browse(listings,"כאן","חדשות ואקטואליה",0,now,now,choices).size());
+        assertEquals(1,ReplayLibrary.browse(listings,"","ללא סיווג",0,now,now,choices).size());
+    }
     @Test public void directSeekClampsToArchiveAndLiveAndAccelerates(){
         long now=1000000,first=now-86400;
         assertEquals(now-30,ReplayTime.target(now,-1,0,1,now));

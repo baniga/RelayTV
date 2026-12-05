@@ -53,14 +53,19 @@ final class ReplayLibrary {
         Program newest(){return broadcasts.get(0);}
     }
     static List<Series> browse(Map<Channel,List<Program>> listings,String query,long from,long until,long now){
+        return browse(listings,query,"",from,until,now,new HashSet<>());
+    }
+    static List<Series> browse(Map<Channel,List<Program>> listings,String query,String genre,long from,long until,long now,Set<String> available){
         String[] words=Channels.key(query).split(" ");List<Series> out=new ArrayList<>();
         for(Map.Entry<Channel,List<Program>> entry:listings.entrySet()){
             if(Thread.currentThread().isInterrupted())return Collections.emptyList();
             Channel c=entry.getKey();Map<String,Series> grouped=new HashMap<>();
             for(Program p:entry.getValue()){
                 if(p.start<from||p.start>=until||!playable(c,p,now))continue;
+                List<String> labels=ReplayGenres.labels(p);available.addAll(labels);
+                if(!genre.isEmpty() && !ReplayGenres.contains(labels,genre))continue;
                 if(!query.isEmpty()){
-                    String match=Channels.key(p.title+" "+p.episode+" "+c.name());boolean keep=true;
+                    String match=Channels.key(p.title+" "+p.episode+" "+c.name()+" "+labels);boolean keep=true;
                     for(String word:words)if(!match.contains(word)){keep=false;break;}if(!keep)continue;
                 }
                 String id=Channels.key(p.title);if(id.isEmpty())id=p.title;

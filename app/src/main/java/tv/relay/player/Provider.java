@@ -316,6 +316,15 @@ final class Provider {
                         // has_archive describes this donor's recording, not its scheduling data.
                         Program entry=new Program(title,start,end,r.optString("start",""));
                         entry.summary=decodeTitle(r.optString("description",""));entry.episode=decodeTitle(r.optString("sub_title",""));
+                        for(String key:new String[]{"genre","category","categories"}){
+                            Object v=r.opt(key);
+                            if(v instanceof String || v instanceof JSONArray){
+                                List<String> labels=new ArrayList<>(entry.categories);
+                                if(v instanceof String)ReplayGenres.add(labels,(String)v);
+                                else {JSONArray list=(JSONArray)v;for(int j=0;j<list.length();j++)if(list.opt(j) instanceof String)ReplayGenres.add(labels,list.optString(j));}
+                                entry.categories=labels;
+                            }
+                        }
                         entry.art=r.optString("image",r.optString("cover",""));entry.donor=feed.id;observeArchiveClock(feed,entry,utc);addProgram(merged,entry);
                     }
                     if(update!=null&&merged.size()>before)update.accept(new ArrayList<>(merged.values()));
@@ -339,8 +348,11 @@ final class Provider {
             Program original=prev.getValue();
             if(original.end==pr.end&&original.title.trim().equalsIgnoreCase(pr.title.trim())
                     &&(original.episode.isEmpty()||pr.episode.isEmpty()||original.episode.equals(pr.episode))){
-                if(original.summary.isEmpty()&&!pr.summary.isEmpty()||original.episode.isEmpty()&&!pr.episode.isEmpty()){
+                if(original.summary.isEmpty()&&!pr.summary.isEmpty()||original.episode.isEmpty()&&!pr.episode.isEmpty()||!original.categories.containsAll(pr.categories)){
                     Program enriched=new Program(original.title,original.start,original.end,original.stamp);
+                    List<String> categories=new ArrayList<>(original.categories);
+                    for(String label:pr.categories)ReplayGenres.add(categories,label);
+                    enriched.categories=categories;
                     enriched.donor=original.donor;enriched.art=original.art;
                     enriched.summary=original.summary.isEmpty()?pr.summary:original.summary;
                     enriched.episode=original.episode.isEmpty()?pr.episode:original.episode;

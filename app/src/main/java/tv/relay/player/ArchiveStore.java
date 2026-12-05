@@ -32,6 +32,8 @@ final class ArchiveStore implements Closeable {
             List<Program> shows=new ArrayList<>();for(int i=0;i<a.length();i++){
                 JSONArray v=a.getJSONArray(i);Program p=new Program(v.getString(0),v.getLong(1),v.getLong(2),v.isNull(3)?null:v.getString(3));
                 p.donor=v.getString(4);p.summary=v.optString(5);p.episode=v.optString(6);p.art=v.optString(7);
+                JSONArray labels=v.optJSONArray(8);
+                if(labels!=null){p.categories=new ArrayList<>();for(int j=0;j<labels.length();j++)ReplayGenres.add(p.categories,labels.optString(j));}
                 if(ReplayLibrary.playable(c,p,now))shows.add(p);
             }
             JSONObject clocks=json.optJSONObject("clocks");if(clocks!=null)for(Item f:c.feeds){
@@ -45,7 +47,7 @@ final class ArchiveStore implements Closeable {
     }
     void put(Channel c,List<Program> shows,long now){
         try{
-            JSONArray a=new JSONArray();for(Program p:shows)a.put(new JSONArray().put(p.title).put(p.start).put(p.end).put(p.stamp).put(p.donor).put(p.summary).put(p.episode).put(p.art));
+            JSONArray a=new JSONArray();for(Program p:shows)a.put(new JSONArray().put(p.title).put(p.start).put(p.end).put(p.stamp).put(p.donor).put(p.summary).put(p.episode).put(p.art).put(new JSONArray(p.categories)));
             JSONObject clocks=new JSONObject();for(Item f:c.feeds)synchronized(f){if(f.archiveOffsets!=null){
                 JSONArray v=new JSONArray();Long previous=null;for(Map.Entry<Long,Long> sample:f.archiveOffsets.entrySet()){
                     if(!sample.getValue().equals(previous)){v.put(sample.getKey()).put(sample.getValue());previous=sample.getValue();}

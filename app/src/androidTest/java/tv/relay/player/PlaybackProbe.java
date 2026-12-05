@@ -181,7 +181,37 @@ public final class PlaybackProbe extends Instrumentation {
                         ((MediaGrid)field(main,"mediaGrid")).getCount()==1,"Provider title was replaced");
             }
             results.putBoolean("providerVod",true);
+            replayCategories(main,provider,results);
         }finally{runOnMainSync(main::finish);waitForIdleSync();}
+    }
+    private void replayCategories(MainActivity main,Field provider,Bundle results)throws Exception{
+        Catalog.Source source=new Catalog.Source();source.local="genre-fixture.m3u";source.name="Replay test";
+        try(PrintWriter w=new PrintWriter(new File(getTargetContext().getFilesDir(),source.local),"UTF-8")){
+            w.println("#EXTM3U");w.println("#EXTINF:-1 catchup=\"shift\" catchup-days=\"2\" group-title=\"News\",Replay channel");
+            w.println("http://127.0.0.1:18878/rolling.m3u8");
+        }
+        Provider feed=new Provider(getTargetContext(),source);
+        Channels.Channel channel=feed.channels().get(0);
+        long now=System.currentTimeMillis()/1000;
+        Catalog.Program match=new Catalog.Program("Fixture match",now-1800,now-900,null);
+        match.categories=java.util.Collections.singletonList("ספורט");
+        Catalog.Program news=new Catalog.Program("כאן חדשות",now-2700,now-1800,null);
+        try(ArchiveStore cache=new ArchiveStore(feed)){cache.put(channel,java.util.Arrays.asList(match,news),now);}
+        onUi(()->{provider.set(main,feed);main.navigate(Catalog.LIVE);return null;});
+        Method current=MainActivity.class.getDeclaredMethod("current");current.setAccessible(true);
+        until(()->field(current.invoke(main),"browser")!=null,"Missing live browser");
+        ReplayShelf shelf=onUi(()->{
+            ChannelBrowser browser=(ChannelBrowser)field(current.invoke(main),"browser");
+            Method open=MainActivity.class.getDeclaredMethod("openShelf",ChannelBrowser.class);open.setAccessible(true);
+            open.invoke(main,browser);return (ReplayShelf)field(current.invoke(main),"shelf");
+        });
+        until(()->((java.util.List<?>)field(shelf,"cards")).size()==2,"Missing cached programmes");
+        onUi(()->{((android.view.View)field(shelf,"genreButton")).performClick();return null;});
+        // All categories is initially selected. Both fixture categories are below it.
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        until(()->!((String)field(shelf,"genre")).isEmpty() && ((java.util.List<?>)field(shelf,"cards")).size()==1,"Category selection did not filter the archive");
+        results.putBoolean("catchupCategory",true);
     }
     private void sustainedLive(String origin,Bundle out)throws Exception{
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";

@@ -32,7 +32,9 @@ final class ReplayShelf extends LinearLayout {
     private final List<TextView> dates=new ArrayList<>();
     private final java.text.SimpleDateFormat stamp=new java.text.SimpleDateFormat("dd/MM  ·  HH:mm",Locale.getDefault());
     private List<Series> cards=Collections.emptyList();
-    private String query="";
+    private String query="",genre="";
+    private List<String> genres=Collections.emptyList();
+    private final TextView genreButton;
     private Series previewed;
     private int day,complete,version;
     private boolean closed,done,queued,failed;
@@ -42,7 +44,8 @@ final class ReplayShelf extends LinearLayout {
         super(ctx);this.actions=actions;for(Channel c:scope)if(c.days>0)channels.add(c);
         setOrientation(VERTICAL);setLayoutDirection(View.LAYOUT_DIRECTION_LTR);setBackgroundColor(0xff10151c);
         LinearLayout head=new LinearLayout(ctx);head.setGravity(Gravity.CENTER_VERTICAL);addView(head,new LayoutParams(-1,dp(41)));
-        button(head,"חזרה",actions::back);button(head,"חיפוש תוכנית",this::search);button(head,scopeName,actions::scope);
+        button(head,"חזרה",actions::back);button(head,"חיפוש תוכנית",this::search);genreButton=button(head,"קטגוריית תוכנית",this::chooseGenre);
+        genreButton.setMaxWidth(dp(160));button(head,scopeName,actions::scope);
         TextView title=text(25,PAPER,true);title.setText("ספריית צפייה חוזרת");head.addView(title,new LayoutParams(0,-1,1));
         LinearLayout hero=new LinearLayout(ctx);hero.setGravity(Gravity.CENTER_VERTICAL);hero.setPadding(dp(18),dp(10),dp(18),dp(10));
         GradientDrawable heroBg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff342a43,0xff352a35,0xff1d2831});heroBg.setCornerRadius(dp(13));hero.setBackground(heroBg);
@@ -123,7 +126,10 @@ final class ReplayShelf extends LinearLayout {
         ProgramDetails.bind(episode,p==null||p.episode.equals(p.title)?"":p.episode);
         ProgramDetails.bind(description,p==null?"":p.summary);
         if(s==null){stationArt.setText("");metadata.setText("");name.setText(channels.isEmpty()?"אין ארכיון בבחירה הזאת":done?"ספריית השידורים":"אוסף את לוח השידורים…");description.setText("");logos.bind(art,"");return;}
-        stationArt.setText(s.channel.name());metadata.setText(s.channel.name()+"    ·    "+when(p));name.setText(p.title);
+        List<String> labels=ReplayGenres.labels(p);
+        String genreLabel=TextUtils.join(", ",labels);
+        if(p.categories.isEmpty()&&!labels.contains(ReplayGenres.UNKNOWN))genreLabel+=" (משוער)";
+        stationArt.setText(s.channel.name());metadata.setText(s.channel.name()+"  ·  "+when(p)+"  ·  "+genreLabel);name.setText(p.title);
         logos.bind(art,logo(s));
     }
     private void open(Series s){
@@ -138,8 +144,19 @@ final class ReplayShelf extends LinearLayout {
         });
         airings.setOnItemLongClickListener((parent,v,i,id)->{pick.dismiss();play(s,valid.get(i));return true;});
     }
+    private void chooseGenre(){
+        List<String> options=new ArrayList<>(genres);
+        if(!genre.isEmpty()&&!options.contains(genre))options.add(genre);
+        options.add(0,"כל הקטגוריות");
+        new AlertDialog.Builder(getContext()).setTitle("קטגוריית תוכנית").setSingleChoiceItems(
+                options.toArray(new String[0]),genre.isEmpty()?0:options.indexOf(genre),(dialog,index)->{
+                    genre=index==0?"":options.get(index);
+                    genreButton.setText(genre.isEmpty()?"קטגוריית תוכנית":genre);
+                    dialog.dismiss();rebuild();
+                }).setNegativeButton("ביטול",null).show();
+    }
     private void search(){
-        EditText edit=new EditText(getContext());edit.setSingleLine();edit.setHint("שם תוכנית, פרק או ערוץ");edit.setText(query);edit.selectAll();
+        EditText edit=new EditText(getContext());edit.setSingleLine();edit.setHint("שם תוכנית, פרק, ערוץ או קטגוריה");edit.setText(query);edit.selectAll();
         AlertDialog d=new AlertDialog.Builder(getContext()).setTitle("חיפוש בספרייה").setView(edit).setNegativeButton("ביטול",null)
             .setNeutralButton("נקה",(a,b)->{query="";rebuild();}).setPositiveButton("חיפוש",(a,b)->{query=edit.getText().toString().trim();rebuild();}).create();
         edit.setOnEditorActionListener((v,id,e)->{d.getButton(-1).performClick();return true;});d.show();
@@ -150,16 +167,18 @@ final class ReplayShelf extends LinearLayout {
     private void updateStatus(){
         for(int i=0;i<dates.size();i++)dates.get(i).setTextColor(i==day?ACCENT:PAPER);
         String total=cards.size()==1?"תוכנית אחת":cards.size()+" תוכניות";status.setText(done?(cards.isEmpty()?total:total+"   ·   OK לתקציר, לחיצה ארוכה לצפייה"):total+"   ·   "+complete+"/"+channels.size()+" ערוצים");
-        empty.setText(channels.isEmpty()?"בחר מדינה או קטגוריה עם ערוצי ארכיון":!done?"טוען תוכניות…":failed?"טעינת הלוח נכשלה":!query.isEmpty()||day!=0?"אין תוכניות מתאימות לסינון":"אין תוכניות עם שמות בלוח. הארכיון זמין לפי שעה.");
+        empty.setText(channels.isEmpty()?"בחר מדינה או קטגוריה עם ערוצי ארכיון":!done?"טוען תוכניות…":failed?"טעינת הלוח נכשלה":!query.isEmpty()||!genre.isEmpty()||day!=0?"אין תוכניות מתאימות לסינון":"אין תוכניות עם שמות בלוח. הארכיון זמין לפי שעה.");
     }
     private void rebuild(){
         if(closed)return;int request=++version;long now=System.currentTimeMillis()/1000;
         Calendar date=Calendar.getInstance();date.set(Calendar.HOUR_OF_DAY,0);date.set(Calendar.MINUTE,0);date.set(Calendar.SECOND,0);date.set(Calendar.MILLISECOND,0);long midnight=date.getTimeInMillis()/1000;
         date.add(Calendar.DATE,-1);long from=day==0?0:day==1?midnight:date.getTimeInMillis()/1000,until=day==2?midnight:now+1;
-        Map<Channel,List<Program>> copy=new IdentityHashMap<>(listings);String term=query;
+        Map<Channel,List<Program>> copy=new IdentityHashMap<>(listings);String term=query,category=genre;
         if(sorting!=null)sorting.cancel(true);sorting=sorter.submit(()->{
-            List<Series> sorted=ReplayLibrary.browse(copy,term,from,until,now);ui.post(()->{
+            Set<String> available=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            List<Series> sorted=ReplayLibrary.browse(copy,term,category,from,until,now,available);ui.post(()->{
                 if(closed||request!=version)return;
+                genres=new ArrayList<>(available);
                 int at=Math.max(0,grid.getSelectedItemPosition());Series old=at<cards.size()?cards.get(at):null;boolean first=cards.isEmpty();
                 cards=sorted;if(old!=null)for(int i=0;i<cards.size();i++)if(cards.get(i).channel==old.channel&&cards.get(i).newest().title.equals(old.newest().title)){at=i;break;}
                 at=Math.min(at,cards.size()-1);adapter.notifyDataSetChanged();updateStatus();

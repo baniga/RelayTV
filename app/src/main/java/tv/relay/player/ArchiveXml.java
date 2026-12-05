@@ -19,6 +19,7 @@ final class ArchiveXml extends DefaultHandler {
     private String channelId="",field="",art="",title="",episode="",summary="";
     private final StringBuilder value=new StringBuilder();
     private String startText,endText;
+    private final List<String> categories=new ArrayList<>();
     private Set<Channel> targets;
     private boolean resolved;
     ArchiveXml(List<Channel> channels,Map<Channel,TreeMap<Long,Program>> result,long now,String origin){
@@ -49,9 +50,9 @@ final class ArchiveXml extends DefaultHandler {
                 resolved=true;
             }
             targets=ids.get(a.getValue("channel"));if(targets==null)return;
-            startText=a.getValue("start");endText=a.getValue("stop");title=episode=art=summary="";
+            categories.clear();startText=a.getValue("start");endText=a.getValue("stop");title=episode=art=summary="";
         }else if((tag.equals("display-name")&&channelId!=null&&!channelId.isEmpty())||
-                targets!=null&&(tag.equals("title")||tag.equals("sub-title")||tag.equals("desc"))){
+                targets!=null&&(tag.equals("title")||tag.equals("sub-title")||tag.equals("desc")||tag.equals("category"))){
             field=tag;value.setLength(0);
         }else if(targets!=null&&tag.equals("icon")&&art.isEmpty()){
             String path=a.getValue("src");if(path!=null)try{art=resolve(origin,path);}catch(IOException ignored){}
@@ -66,6 +67,7 @@ final class ArchiveXml extends DefaultHandler {
                 if(matches!=null&&matches.size()==1){Channel c=matches.iterator().next();Set<String> seen=aliases.get(c);
                     if(seen==null){seen=new HashSet<>();aliases.put(c,seen);}seen.add(channelId);}
             }else if(tag.equals("title")&&title.isEmpty())title=text;
+            else if(tag.equals("category"))ReplayGenres.add(categories,text);
             else if(tag.equals("desc")&&summary.isEmpty())summary=text;
             else if(tag.equals("sub-title")&&episode.isEmpty())episode=text;
         }else if(tag.equals("channel"))channelId="";
@@ -76,6 +78,7 @@ final class ArchiveXml extends DefaultHandler {
                 long shift=Math.round(Double.parseDouble(c.identity.shift)*3600);
                 if(start<=0||start+shift>=now||end+shift>now||start+shift<now-c.days*86400L)continue;
                 Program p=new Program(title,start+shift,end+shift,null);p.episode=episode;p.summary=summary;p.art=art;
+                if(!categories.isEmpty())p.categories=new ArrayList<>(categories);
                 Provider.addProgram(result.get(c),p);EpgClock.tag(Collections.singleton(p),c);
             }
             targets=null;

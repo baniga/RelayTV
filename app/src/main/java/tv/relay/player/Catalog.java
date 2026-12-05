@@ -39,6 +39,7 @@ final class Catalog {
         int days; Map<String,String> headers=new LinkedHashMap<>();
     }
     static final class Program {
+        List<String> categories=Collections.emptyList(),inferredCategories;
         String title,stamp,donor="",summary="",episode="",art="";
         long start,end;
         Program(String n,long a,long b,String stamp){title=n; start=a;end=b;this.stamp=stamp;}
