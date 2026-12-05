@@ -22,6 +22,7 @@ final class GuideStrip extends LinearLayout {
     private int selected,current;
     private boolean ready,live=true,failed,browsing,reading;
     private long scrubAt;
+    private boolean playbackPaused;
     private String playingTitle="";
     private final java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm",Locale.getDefault());
     private final java.text.SimpleDateFormat date=new java.text.SimpleDateFormat("dd/MM",Locale.getDefault());
@@ -70,7 +71,11 @@ final class GuideStrip extends LinearLayout {
         if(former!=null)for(int n=0;n<result.size();n++)if(result.get(n).start==former.start){selected=n;break;}
         render();
     }
-    void mode(boolean isLive,String title){browsing=false;scrubAt=0;live=isLive;playingTitle=title;failed=false;render();}
+    void setPlaybackPaused(boolean paused){
+        playbackPaused=paused;
+        show(false);
+    }
+    void mode(boolean isLive,String title){playbackPaused=false;browsing=false;scrubAt=0;live=isLive;playingTitle=title;failed=false;render();}
     void error(boolean value){failed=value;render();if(value)show(true);}
     boolean browsing(){return browsing&&visible();}
     void openGuide(){scrubAt=0;browsing=true;selected=current;show(true);}
@@ -85,12 +90,18 @@ final class GuideStrip extends LinearLayout {
     boolean canReplay(){Program p=selection();long now=System.currentTimeMillis()/1000;
         return p!=null&&channel.days>0&&!p.title.isEmpty()&&p.start<now&&p.start>=now-channel.days*86400L;}
     boolean visible(){return getVisibility()==VISIBLE;}
-    void show(boolean browsing){setVisibility(VISIBLE);render();timer.removeCallbacks(hide);if(!failed&&!reading)timer.postDelayed(hide,browsing?14000:6500);}
+    void show(boolean browsing){setVisibility(VISIBLE);render();timer.removeCallbacks(hide);if(!failed&&!reading&&!playbackPaused)timer.postDelayed(hide,browsing?14000:6500);}
     void reading(boolean value){reading=value;timer.removeCallbacks(hide);if(!value&&browsing())show(true);}
     void close(){reading=false;timer.removeCallbacks(hide);setVisibility(GONE);selected=current;browsing=false;scrubAt=0;}
     private String time(long sec){return clock.format(new Date(sec*1000));}
     private void render(){
         if(channel==null||listings.isEmpty())return;
+        if(playbackPaused && !browsing && !failed && scrubAt==0){
+            station.setText(channel.name());heading.setText("מושהה");
+            nowPlaying.setVisibility(GONE);timing.setText(playingTitle);
+            episode.setVisibility(GONE);summary.setVisibility(GONE);neighbors.setVisibility(GONE);
+            progress.setVisibility(GONE);keys.setText("OK להמשך צפייה");return;
+        }
         Program detail=browsing||live&&scrubAt==0&&!failed?selection():null;
         ProgramDetails.bind(episode,detail==null||detail.episode.equals(detail.title)?"":detail.episode);
         ProgramDetails.bind(summary,detail==null?"":detail.summary);summary.setMaxLines(browsing?2:1);
@@ -111,14 +122,14 @@ final class GuideStrip extends LinearLayout {
             heading.setText(show.isEmpty()?clockLabel:show);
             progress.setVisibility(VISIBLE);long from=show.isEmpty()?now-channel.days*86400L:match.start,to=show.isEmpty()?now:match.end;
             progress.setProgress((int)Math.max(0,Math.min(1000,1000*(scrubAt-from)/Math.max(1,to-from))));
-            keys.setText("שמאלה לאחור    ·    ימינה קדימה    ·    תקציר ב־OK");return;
+            keys.setText("שמאלה לאחור    ·    ימינה קדימה    ·    OK להשהיה");return;
         }
         Program p=listings.get(selected),currentShow=listings.get(current);
         station.setText(channel.name()+(live?"   ·   שידור חי":"   ·   צפייה חוזרת"));
         if(!live&&!browsing&&!failed){
             nowPlaying.setVisibility(GONE);heading.setText(playingTitle);
             timing.setText(currentShow.title.isEmpty()?"":"בשידור החי כעת   ·   "+currentShow.title);
-            progress.setVisibility(GONE);keys.setText("שמאלה לאחור    ·    ימינה קדימה    ·    תקציר ב־OK");return;
+            progress.setVisibility(GONE);keys.setText("שמאלה לאחור    ·    ימינה קדימה    ·    OK להשהיה");return;
         }
         String playing=live?currentShow.title:playingTitle;
         nowPlaying.setText(!live?"בצפייה כעת   "+playing:"עכשיו   "+playing);
@@ -131,7 +142,7 @@ final class GuideStrip extends LinearLayout {
         progress.setVisibility(meter?VISIBLE:GONE);
         if(meter)progress.setProgress((int)Math.min(1000,Math.max(0,(System.currentTimeMillis()/1000-p.start)*1000/Math.max(1,p.end-p.start))));
         String action=failed&&onCurrent()?"OK לפרטי המקורות · OK ארוך לניסיון נוסף":canReplay()?"OK ארוך לצפייה חוזרת":"";
-        if(!browsing&&!failed){keys.setText(channel.days>0?"◀ ▶  הזזה בזמן     ·     OK  תקציר     ·     ↑ ↓  ערוצים":"OK  תקציר     ·     ↑ ↓  ערוצים");return;}
+        if(!browsing&&!failed){keys.setText(channel.days>0?"◀ ▶  הזזה בזמן     ·     OK  השהיה     ·     ↑ ↓  ערוצים    ·    INFO  מדריך":"OK  השהיה     ·     ↑ ↓  ערוצים    ·    INFO  מדריך");return;}
         keys.setText((action.isEmpty()?"":action+"     ·     ")+"OK לתקציר    ·    ימינה לקודמת    ·    שמאלה לבאה");
     }
 }

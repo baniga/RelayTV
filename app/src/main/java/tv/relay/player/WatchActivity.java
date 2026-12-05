@@ -124,6 +124,7 @@ public final class WatchActivity extends Activity {
     private void bindChannel(){
         surface.setUseController(false);liveStrip();strip.mode(live,title);
         if(failed)strip.error(true);
+        if(options.get(index).containsKey("userPauseMs"))strip.setPlaybackPaused(true);
     }
     private void liveStrip(){
         previews.bind(session,channel());if(active&&live)previews.resume();
@@ -361,6 +362,8 @@ public final class WatchActivity extends Activity {
         super.onBackPressed();
     }
     private long viewedTime(){
+        long paused = options.get(index).getLong("userPauseMs", -1);
+        if (paused >= 0) return paused / 1000;
         if(live)return System.currentTimeMillis()/1000;
         long nativeMs=InterlacedLive.archiveTime(this);
         if(nativeMs>=0)return nativeMs/1000;
@@ -405,7 +408,89 @@ public final class WatchActivity extends Activity {
         strip.reading(true);synopsis=ProgramDetails.show(this,channel().name(),chosen,strip.canReplay()?()->select(chosen,false):null,null);
         synopsis.setOnDismissListener(d->{synopsis=null;strip.reading(false);});
     }
-    @Override public boolean dispatchKeyEvent(KeyEvent event){
+    private long pausePointMs(Bundle feed) {
+        if (!live) {
+            long nativeTime = InterlacedLive.archiveTime(this);
+            return nativeTime >= 0 ? nativeTime : ArchiveDvr.absoluteMs(player, feed);
+        }
+        long current = System.currentTimeMillis();
+        long offset = player.getCurrentLiveOffset();
+        return offset == C.TIME_UNSET ? current : current - Math.max(0, offset);
+    }
+
+    private boolean pauseWindowExpired(Bundle feed, long point) {
+        Timeline timeline = player.getCurrentTimeline();
+        int at = player.getCurrentMediaItemIndex();
+        if (at >= 0 && at < timeline.getWindowCount()) {
+            Timeline.Window window = timeline.getWindow(at, new Timeline.Window());
+            if (!window.isDynamic) return false;
+            if (window.windowStartTimeMs != C.TIME_UNSET) return point < window.windowStartTimeMs;
+        }
+        return player.getPlayerError() != null;
+    }
+
+    private void setChannelPlaying(boolean play) {
+        Bundle feed = options.get(index);
+        if (!play) {
+            if (!feed.containsKey("userPauseMs")) feed.putLong("userPauseMs", pausePointMs(feed));
+            autoPlay = false;
+            timer.removeCallbacks(stalled);
+            player.pause();
+            if (session != null) strip.setPlaybackPaused(true);
+            return;
+        }
+        long point = feed.getLong("userPauseMs", -1);
+        feed.remove("userPauseMs");
+        autoPlay = true;
+        if (session != null) strip.setPlaybackPaused(false);
+        if (point >= 0 && pauseWindowExpired(feed, point)) {
+            long now = System.currentTimeMillis() / 1000;
+            if (live && session != null && channel().days > 0 && openWindow(point / 1000, now)) return;
+            if (ArchiveDvr.shift(feed)) {
+                feed.putLong("dvrResumeMs", point);
+                playOption();
+                return;
+            }
+            if (live) {
+                Toast.makeText(this, "נקודת ההשהיה כבר אינה זמינה. חוזר לשידור החי", Toast.LENGTH_SHORT).show();
+                playOption();
+                return;
+            }
+        }
+        player.play();
+    }
+
+    private boolean pauseKey(KeyEvent event) {
+        if (!active || player == null || options == null || options.isEmpty()) return false;
+        Bundle feed = options.get(index);
+        if (!live && !feed.containsKey("origin")) return false;
+        int key = event.getKeyCode();
+        boolean paused = feed.containsKey("userPauseMs");
+        if (failed && !paused) return false;
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean center = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER;
+        if (center) {
+            if (session == null || pendingTime >= 0 || swallowCenterUp || strip.browsing()) return false;
+            if (down || event.getAction() != KeyEvent.ACTION_UP || event.isCanceled()
+                    || event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout()) return false;
+            centerPending = false;
+            setChannelPlaying(paused || !player.getPlayWhenReady());
+            return true;
+        }
+        if (key != KeyEvent.KEYCODE_MEDIA_PAUSE && key != KeyEvent.KEYCODE_MEDIA_PLAY
+                && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return false;
+        if (down && event.getRepeatCount() == 0) {
+            boolean play = key == KeyEvent.KEYCODE_MEDIA_PLAY || (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    && (paused || !player.getPlayWhenReady()));
+            if (play != player.getPlayWhenReady() || (play && paused)) setChannelPlaying(play);
+        }
+        return true;
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        return pauseKey(event) || playbackKeys(event);
+    }
+    private boolean playbackKeys(KeyEvent event){
         if(!active)return super.dispatchKeyEvent(event);
         int k=event.getKeyCode();boolean down=event.getAction()==KeyEvent.ACTION_DOWN;
         if(k==KeyEvent.KEYCODE_MENU && PlaybackSources.available(this)){
