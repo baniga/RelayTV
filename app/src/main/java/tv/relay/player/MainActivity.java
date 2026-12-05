@@ -173,14 +173,27 @@ public final class MainActivity extends Activity {
             if(which==0){activate(i);return;}
             if(which==1){refreshSource(i);return;}
             new AlertDialog.Builder(this).setMessage("להסיר את "+s.name+" מהמכשיר?").setNegativeButton("ביטול",null)
-                    .setPositiveButton("הסר",(dlg,k)->{sources.remove(i);CatalogueStore removed=new CatalogueStore(getFilesDir(),s);
-                        boolean shared=false;for(Source remaining:sources)if(new CatalogueStore(getFilesDir(),remaining).dir.equals(removed.dir)){shared=true;break;}
-                        if(!shared)worker.submit(()->{synchronized(CatalogueStore.class){CatalogueStore.remove(removed.dir);}});
-                        if(!s.local.isEmpty())new File(getFilesDir(),s.local).delete();
-                        if(i<selected)selected--;selected=Math.max(0,Math.min(selected,sources.size()-1));save();
-                        provider=sources.isEmpty()?null:new Provider(this,sources.get(selected));sourcePage();}).show();
+                    .setPositiveButton("הסר",(dlg,k)->{removeSource(i);}).show();
         }).show();
     }
+    void removeSource(int i){
+        Source s=sources.get(i);
+        sources.remove(i);
+        CatalogueStore removed=new CatalogueStore(getFilesDir(),s);
+        boolean shared=false;
+        for(Source remaining:sources)if(new CatalogueStore(getFilesDir(),remaining).dir.equals(removed.dir)){shared=true;break;}
+        if(!shared)PhoneCatalog.clearCache(worker,removed);
+        if(!s.local.isEmpty())new File(getFilesDir(),s.local).delete();
+        if(i<selected)selected--;
+        selected=Math.max(0,Math.min(selected,sources.size()-1));
+        save();provider=sources.isEmpty()?null:new Provider(this,sources.get(selected));sourcePage();
+    }
+    List<Source> phoneSources(){return sources;}
+    int phoneSelected(){return selected;}
+    void phoneActivate(int i){activate(i);}
+    void phoneRefresh(int i){refreshSource(i);}
+    void phoneAppend(List<Source> items){append(items);}
+    void phoneSave(){save();}
     private void refreshSource(int i){
         Source old=sources.get(i),copy;
         try{copy=Source.restore(old.json());}catch(JSONException e){msg("לא ניתן לקרוא את הגדרות המקור.");return;}
@@ -201,7 +214,7 @@ public final class MainActivity extends Activity {
     private EditText field(LinearLayout form,String hint,boolean secret){
         EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setTextSize(17);
         e.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
-        form.addView(e);return e;
+        form.addView(e);SourceFormKeys.prepare(form,e);return e;
     }
     private void form(boolean xc,boolean forceM3u){
         LinearLayout f=new LinearLayout(this);f.setOrientation(1);f.setPadding(dp(20),dp(6),dp(20),dp(6));

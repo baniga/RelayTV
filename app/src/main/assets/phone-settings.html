@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Relay TV · הגדרות</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:680px;background:#101b22;color:#eef6f5;font:17px/1.5 system-ui,sans-serif;padding:18px 16px 70px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #354c55;margin-bottom:16px}header span{color:#92e0c3;font-weight:650}h1{font-size:1.55rem}h2{font-size:1.1rem}details{background:#192a34;margin:12px 0;padding:14px 16px;border-radius:10px}summary{cursor:pointer;font-weight:650;padding:4px}label{display:block;margin:10px 0}input,textarea,select,button{font:inherit;border:1px solid #527079;border-radius:7px;padding:9px 10px}input:not([type=checkbox]),textarea,select{width:100%;margin-top:4px;background:#101d24;color:inherit}button{background:#28434b;color:#eff8f5;cursor:pointer;margin:4px 0 4px 6px}button.primary{background:#a4e8ce;color:#122821;font-weight:650}button:disabled{opacity:.5}#status{position:sticky;top:0;background:#101b22;color:#a4e8ce;z-index:1}#status:empty{display:none}.row{padding:10px 0;border-bottom:1px solid #39515a}.small{color:#bfd1d4;font-size:.88rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}a{color:#9fe6d0}input[type=checkbox]{width:1.1rem;height:1.1rem}input[type=password],input[type=url]{direction:ltr}
+</style>
+<header><h1>הגדרות הטלוויזיה</h1><span dir="ltr">Relay TV</span></header>
+<p id="status" role="status" aria-live="polite">מתחבר לטלוויזיה…</p>
+<main hidden id="settings">
+<details open><summary>מקורות IPTV</summary><div id="sources"></div><h2>הוספת מקור</h2>
+<form id="source"><label>סוג מקור<select id="type"><option value="link">קישור M3U או JSON</option><option value="xtream">חשבון Xtream Codes</option><option value="m3u">קישור M3U בלבד</option><option value="file">קובץ M3U או JSON</option></select></label>
+<label id="addressLabel"><span id="addressHint">קישור או JSON</span><textarea rows="2" dir="ltr" id="address" required></textarea></label>
+<label hidden id="fileLabel">בחירת קובץ<input id="file" type="file" accept=".m3u,.m3u8,.json,text/plain,application/json"></label>
+<div id="account" hidden><label>שם משתמש<input id="user" dir="ltr" autocomplete="off"></label><label>סיסמה<input type="password" id="pass" autocomplete="new-password"></label></div>
+<label>שם לתצוגה (אופציונלי)<input id="name"></label><button class="primary">הוסף לטלוויזיה</button></form></details>
+<details id="guidePanel"><summary>עדיפות במדריך השידורים</summary><p class="small">עד שלוש מדינות או קטגוריות, לפי סדר העדיפות.</p><div id="rules"></div><label>חיפוש מדינה או קטגוריה<input id="filter"></label><select aria-label="מדינה או קטגוריה" id="options"></select><button id="ruleAdd">הוסף לעדיפויות</button><button id="saveGuide" class="primary">שמור עדיפויות</button></details>
+<details><summary>תחבורה קרובה</summary><form id="transit"><label><input id="enabled" type="checkbox"> הצג תחבורה בזמן הצפייה</label><div id="appearance"></div>
+<label><input id="manual" type="checkbox"> מיקום ידני</label><div id="manualBox" hidden><label>חיפוש כתובת או תחנה<input id="query"></label><button type="button" id="search">חפש</button><div id="places"></div><label>שם המקום<input id="placeName"></label><label>קו רוחב<input type="number" step="any" min="-90" max="90" id="lat"></label><label>קו אורך<input type="number" step="any" min="-180" max="180" id="lon"></label></div>
+<button class="primary">שמור הגדרות תחבורה</button></form><button data-tv="locationPermission">הרשאת מיקום בטלוויזיה</button></details>
+<details><summary>חיבורי קטלוג ו־Telegram</summary><p id="catalog"></p><form id="tmdb"><label>מפתח TMDB חדש<input type="password" id="tmdbKey" autocomplete="new-password" required></label><button class="primary">שמור מפתח</button></form><button id="clearKey">עבור לקטלוג ללא מפתח</button>
+<h2>Telegram</h2><button id="tgCheck">מצב החיבור</button><button id="tgLink">קשר חשבון Telegram</button><button id="tgOut" hidden>נתק חשבון</button><p id="tgState"></p><button data-tv="connections">אפשרויות התחברות נוספות בטלוויזיה</button></details>
+<details><summary>מסך הבית ועדכונים</summary><p class="small">בחירת מסך בית והתקנת עדכון דורשות אישור על הטלוויזיה.</p><button data-tv="home">פתח הגדרות מסך בית בטלוויזיה</button><button data-tv="update">פתח עדכון גרסה בטלוויזיה</button></details>
+<details id="termsPanel"><summary>תנאי שימוש ופרטיות</summary><pre id="terms"></pre></details>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const token=location.hash.slice(1)||sessionStorage.getItem('relaySession')||'';
+if(location.hash){sessionStorage.setItem('relaySession',token);history.replaceState(null,'','/');}
+let guide=null,place=null,linkedTimer;
+const appearance={layout:['אופן התצוגה','פינה מתחלפת','פס עליון','פס תחתון','פס שמאלי','פס ימני'],corner:['פינה','ימין למעלה','שמאל למעלה','ימין למטה','שמאל למטה'],size:['גודל התצוגה','קטן','בינוני','גדול'],font:['גודל הכתב','קטן','בינוני','גדול'],fg:['צבע הכתב','לבן','מנטה','חול','פחם'],bg:['צבע הרקע','פחם','כחול','בהיר','שקוף למחצה']};
+function status(text){el('status').textContent=text;}
+async function call(op,data={}){
+ let response;
+ try{response=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...data,op})});}
+ catch(e){throw Error('החיבור לטלוויזיה נסגר. פתח שוב הגדרות מהטלפון וסרוק את הקוד.');}
+ if(!response.ok)throw Error(response.status===403?'החיבור פג. סרוק קוד חדש מהטלוויזיה.':'הפעולה נכשלה. בדוק את הפרטים ונסה שוב.');
+ return response.json();
+}
+function run(fn){return async e=>{if(e)e.preventDefault();try{await fn();}catch(err){status(err.message);}};}
+function btn(parent,title,fn){let b=document.createElement('button');b.type='button';b.textContent=title;b.onclick=run(fn);parent.append(b);}
+function child(parent,tag,text){let v=document.createElement(tag);v.textContent=text;parent.append(v);return v;}
+function sources(rows){
+ const box=el('sources');box.replaceChildren();if(!rows.length)child(box,'p','טרם נוספו מקורות.');
+ for(const s of rows){let row=child(box,'div','');row.className='row';child(row,'strong',s.name);child(row,'div',s.type+(s.active?' · מקור פעיל':'')).className='small';
+ if(!s.active)btn(row,'הפעל',()=>sourceChange('sourceSelect',s));
+ btn(row,'רענן',()=>sourceChange('sourceRefresh',s));btn(row,'שנה שם',async()=>{let name=prompt('שם לתצוגה',s.name);if(name&&name.trim())await sourceChange('sourceRename',s,{name});});
+ btn(row,'הסר',async()=>{if(confirm('להסיר את '+s.name+'?'))await sourceChange('sourceRemove',s);});}
+}
+async function sourceChange(op,s,data={}){const r=await call(op,{id:s.id,...data});sources(r.sources);guide=null;el('guidePanel').open=false;status('רשימת המקורות עודכנה.');}
+function formType(){let t=el('type').value;el('account').hidden=t!=='xtream';el('fileLabel').hidden=t!=='file';el('addressLabel').hidden=t==='file';el('addressHint').textContent=t==='xtream'?'כתובת שרת Xtream':'קישור או JSON';el('address').required=t!=='file';el('file').required=t==='file';for(const k of ['user','pass'])el(k).required=t==='xtream';}
+el('type').onchange=formType;
+el('source').onsubmit=run(async()=>{let address=el('address').value;if(el('type').value==='file'){let f=el('file').files[0];if(!f||f.size>500000)throw Error('לקובץ מעל 500KB יש להשתמש בקישור או בייבוא בטלוויזיה.');address=await f.text();}
+ const r=await call('sourceAdd',{type:el('type').value,address,user:el('user').value,pass:el('pass').value,name:el('name').value});
+ el('source').reset();formType();sources(r.sources);guide=null;el('guidePanel').open=false;status('המקור נוסף לטלוויזיה.');});
+function renderGuide(){if(!guide)return;el('rules').replaceChildren();guide.rules.forEach((v,i)=>{let r=child(el('rules'),'div',(i+1)+'. '+(guide.choices[v]||v));if(i)btn(r,'העבר לראש הרשימה',()=>{guide.rules.splice(i,1);guide.rules.unshift(v);renderGuide();});btn(r,'הסר',()=>{guide.rules.splice(i,1);renderGuide();});});el('options').replaceChildren();
+ const q=el('filter').value.toLowerCase();for(const [k,v] of Object.entries(guide.choices))if(!guide.rules.includes(k)&&(v+' '+k).toLowerCase().includes(q))el('options').add(new Option(v,k));
+ el('ruleAdd').disabled=guide.rules.length>=3||!el('options').length;}
+el('guidePanel').ontoggle=run(async()=>{if(el('guidePanel').open&&!guide){status('טוען מדינות וקטגוריות…');guide=await call('priority');renderGuide();status('');}});
+el('filter').oninput=renderGuide;el('ruleAdd').onclick=()=>{if(guide&&el('options').value&&guide.rules.length<3){guide.rules.push(el('options').value);renderGuide();}};
+el('saveGuide').onclick=run(async()=>{if(guide){await call('prioritySave',{id:guide.id,rules:guide.rules});status('סדר העדיפויות נשמר.');}});
+for(const [key,[title,...values]] of Object.entries(appearance)){let l=child(el('appearance'),'label',title),s=child(l,'select','');s.id=key;values.forEach((v,i)=>s.add(new Option(v,i)));}
+function showPlace(p){place=p||null;el('placeName').value=p?.n||'';el('lat').value=p?.y??'';el('lon').value=p?.x??'';}
+el('manual').onchange=()=>{el('manualBox').hidden=!el('manual').checked;};
+el('search').onclick=run(async()=>{let r=await call('places',{query:el('query').value});el('places').replaceChildren();for(const p of r.places)btn(el('places'),p.n+' '+(p.d||''),()=>showPlace(p));if(!r.places.length)status('לא נמצאו מקומות. אפשר להזין קואורדינטות.');});
+el('transit').onsubmit=run(async()=>{let b={enabled:el('enabled').checked,manual:el('manual').checked};for(const k in appearance)b[k]=Number(el(k).value);
+ if(b.manual){if(!el('lat').value||!el('lon').value||!el('placeName').value.trim())throw Error('בחר מקום או הזן שם וקואורדינטות.');
+ let y=Number(el('lat').value),x=Number(el('lon').value);b.place={...(place&&place.y===y&&place.x===x?place:{}),n:el('placeName').value,y,x};}
+ await call('transit',b);status('הגדרות התחבורה נשמרו.');});
+function tmdb(on){el('catalog').textContent=on?'הקטלוג הפעיל הוא TMDB':'הקטלוג הפעיל הוא Wikidata ו־Cinemeta';el('clearKey').hidden=!on;}
+el('tmdb').onsubmit=run(async()=>{const r=await call('tmdb',{key:el('tmdbKey').value});el('tmdbKey').value='';tmdb(r.tmdb);status('מפתח הקטלוג נשמר.');});
+el('clearKey').onclick=run(async()=>{if(confirm('להסיר את מפתח TMDB?'))tmdb((await call('tmdb',{clear:true})).tmdb);});
+async function tg(op,remaining=0){clearTimeout(linkedTimer);const r=await call(op);el('tgOut').hidden=!r.connected;const box=el('tgState');box.textContent=r.connected?'החשבון מחובר לטלוויזיה.':r.readyForLink?'ניתן לקשר חשבון.':'החשבון ממתין לאישור או להשלמת ההתחברות בטלוויזיה.';
+ if(r.link&&r.link.startsWith('tg://login?')){const a=child(box,'a',' פתח את Telegram לאישור הקישור');a.href=r.link;}
+ if(!r.connected&&remaining>0)linkedTimer=setTimeout(run(()=>tg('telegramStatus',remaining-1)),2000);}
+el('tgCheck').onclick=run(()=>tg('telegramStatus'));el('tgLink').onclick=run(()=>tg('telegramLink',20));el('tgOut').onclick=run(async()=>{if(confirm('לנתק את חשבון Telegram מהטלוויזיה?'))await tg('telegramLogout');});
+for(const b of document.querySelectorAll('[data-tv]'))b.onclick=run(async()=>{await call(b.dataset.tv);status('המשך בטלוויזיה. לאחר הסיום אפשר לסרוק קוד חדש.');});
+el('termsPanel').ontoggle=run(async()=>{if(el('termsPanel').open&&!el('terms').textContent)el('terms').textContent=(await call('terms')).text;});
+run(async()=>{const s=await call('state');sources(s.sources);tmdb(s.tmdb);let t=s.transit;for(const k in appearance)el(k).value=t[k];el('enabled').checked=t.enabled;el('manual').checked=t.manual;el('manual').onchange();showPlace(t.place);formType();el('settings').hidden=false;status('');})();
+</script></html>

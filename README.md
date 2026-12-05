@@ -48,3 +48,7 @@ See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The public release con
 ## Update on the TV
 
 Open **הגדרות → עדכון גרסה**. The player checks the latest stable GitHub Release for its edition. Select **הורדת העדכון**. Android may ask once to allow installations from Relay TV, then asks you to confirm the package update. Your playlists and settings stay in place. The Community APK checks the public repository anonymously.
+
+### Phone settings on the local network
+
+Open Settings → הגדרות מהטלפון · QR and scan with a phone on the same home LAN. Keep the dialog open while making changes. The temporary HTTP session binds to the active Wi-Fi or Ethernet private IPv4 address, accepts peers on its subnet and expires after 15 minutes. Use a trusted network when entering credentials. Closing the dialog stops the listener. Android permissions, launcher selection and update installation are confirmed on the TV.

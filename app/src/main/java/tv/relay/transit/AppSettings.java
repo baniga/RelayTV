@@ -9,7 +9,7 @@ import java.io.*;
 
 final class AppSettings {
     static void open(Activity a){
-        String[] items={"עדיפות במדריך השידורים","תחבורה קרובה","מקורות ופלייליסטים","חיבורי קטלוג ו־Telegram","תנאי שימוש ופרטיות","מסך הבית של הטלוויזיה","עדכון גרסה"};
+        String[] items={"עדיפות במדריך השידורים","תחבורה קרובה","מקורות ופלייליסטים","חיבורי קטלוג ו־Telegram","תנאי שימוש ופרטיות","מסך הבית של הטלוויזיה","עדכון גרסה","הגדרות מהטלפון · QR"};
         new AlertDialog.Builder(a).setTitle("הגדרות").setItems(items,(d,i)->{
             switch(i){
                 case 0:tv.relay.player.PriorityGuide.settings(a);break;
@@ -19,6 +19,7 @@ final class AppSettings {
                 case 4:legal(a,false);break;
                 case 5:TvHome.open(a);break;
                 case 6:a.startActivity(new Intent(a,UpdateActivity.class));break;
+                case 7:PhoneSettings.open(a);break;
             }
         }).setNegativeButton("חזרה",null).show();
     }
