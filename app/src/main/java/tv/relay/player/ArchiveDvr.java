@@ -2,9 +2,6 @@ package tv.relay.player;
 
 import android.net.Uri;
 import android.os.Bundle;
-import androidx.media3.common.C;
-import androidx.media3.common.Player;
-import androidx.media3.common.Timeline;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,23 +30,11 @@ final class ArchiveDvr {
         return link.substring(0,m.start(2))+value+link.substring(m.end(2));
     }
 
-    static long absoluteMs(Player player, Bundle feed) {
-        long origin=feed.getLong("origin")*1000L;
-        long pos=Math.max(0,player.getCurrentPosition());
-        Timeline timeline=player.getCurrentTimeline();
-        int i=player.getCurrentMediaItemIndex();
-        if(i>=0 && i<timeline.getWindowCount()){
-            Timeline.Window w=timeline.getWindow(i,new Timeline.Window());
-            if(w.isDynamic && w.windowStartTimeMs!=C.TIME_UNSET && w.windowStartTimeMs>=origin-120000L)
-                return w.windowStartTimeMs+pos;
-        }
-        return origin+pos;
+    static long absoluteMs(VlcPlayback player, Bundle feed) {
+        return feed.getLong("origin") * 1000L + (player == null ? 0 : player.time());
     }
-    static void bookmark(WatchActivity host, Player player, Bundle feed){
-        if(player==null || !shift(feed))return;
-        long nativeMs=InterlacedLive.archiveTime(host);
-        if(nativeMs>=0 || !player.getCurrentTimeline().isEmpty())
-            feed.putLong("dvrResumeMs",nativeMs>=0?nativeMs:absoluteMs(player,feed));
+    static void bookmark(VlcPlayback player, Bundle feed) {
+        if (player != null && shift(feed)) feed.putLong("dvrResumeMs", absoluteMs(player, feed));
     }
     static boolean resume(Bundle feed){
         if(!feed.containsKey("dvrResumeMs") || !shift(feed))return false;

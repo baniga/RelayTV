@@ -4,11 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.net.Uri;
-import androidx.media3.common.C;
-import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.analytics.AnalyticsListener;
-import androidx.media3.exoplayer.source.LoadEventInfo;
-import androidx.media3.exoplayer.source.MediaLoadData;
 import java.io.IOException;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -18,9 +13,6 @@ import android.view.View;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.media3.common.PlaybackException;
-import androidx.media3.common.Player;
-import androidx.media3.datasource.HttpDataSource;
 import java.lang.ref.WeakReference;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -35,21 +27,12 @@ import java.util.WeakHashMap;
 /** Playback diagnostics stay on the TV. Record only outcomes exposed by the active player. */
 final class PlaybackSources {
     private static final WeakHashMap<Activity, PlaybackSources> screens = new WeakHashMap<>();
-    private WeakReference<Player> player = new WeakReference<>(null);
     private WeakReference<TextView> report = new WeakReference<>(null);
-    private Player.Listener listener;
-    private AnalyticsListener analytics;
-    private final android.os.Handler timeout=new android.os.Handler(android.os.Looper.getMainLooper());
-    private Runnable firstFrameDeadline;
-    private void cancelDeadline(){
-        if(firstFrameDeadline!=null)timeout.removeCallbacks(firstFrameDeadline);
-        firstFrameDeadline=null;
-    }
     private ArrayList<Bundle> options;
     private int current;
     private Context app;
     private String viewKey;
-    private WeakReference<androidx.media3.ui.PlayerView> viewport=new WeakReference<>(null);
+
 
     static void rendered(Activity host) {
         PlaybackSources trace=screens.get(host);
@@ -59,17 +42,6 @@ final class PlaybackSources {
         if(viewKey==null || options.get(0).getBoolean("countedView"))return;
         ChannelViews.increment(app,viewKey);
         options.get(0).putBoolean("countedView",true);
-    }
-    private static androidx.media3.ui.PlayerView viewport(View view) {
-        if(view instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)view;
-        if(view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group=(android.view.ViewGroup)view;
-            for(int i=0;i<group.getChildCount();i++){
-                androidx.media3.ui.PlayerView found=viewport(group.getChildAt(i));
-                if(found!=null)return found;
-            }
-        }
-        return null;
     }
     private String playlist, channel;
 
@@ -97,8 +69,8 @@ final class PlaybackSources {
         option.putInt("feedArchiveDays", Catalog.hasArchive(item) ? item.days : 0);
     }
 
-    static void start(Activity host, Player next, ArrayList<Bundle> options, int index, LiveSession session, int cursor) {
-        if (next == null || options == null || index < 0 || index >= options.size()) return;
+    static void start(Activity host, ArrayList<Bundle> options, int index, LiveSession session, int cursor) {
+        if (options == null || index < 0 || index >= options.size()) return;
         PlaybackSources trace = screens.get(host);
         if (trace == null) { trace = new PlaybackSources(); screens.put(host, trace); }
         trace.channel = session != null && cursor >= 0 && cursor < session.channels.size()
@@ -110,124 +82,19 @@ final class PlaybackSources {
         if(!archive && session!=null && cursor>=0 && cursor<session.channels.size())
             first.putString("viewKey",ChannelViews.key(session.channels.get(cursor)));
         trace.viewKey=archive?null:first.getString("viewKey");
-        androidx.media3.ui.PlayerView view=viewport(host.findViewById(android.R.id.content));
-        trace.viewport=new WeakReference<>(view);
-        if(view!=null){
-            view.setCustomErrorMessage(null);
-            view.setKeepContentOnPlayerReset(!archive);
-            if(archive){
-                int shutter=host.getResources().getIdentifier("exo_shutter","id",host.getPackageName());
-                View cover=view.findViewById(shutter);
-                if(cover!=null)cover.setVisibility(View.VISIBLE);
-            }
-        }
-        trace.observe(next, options, index);
-        if(archive && view!=null && host instanceof WatchActivity && next instanceof ExoPlayer
-                && ArchiveDvr.shift(options.get(index)))
-            InterlacedLive.observe((WatchActivity)host,(ExoPlayer)next,view,options.get(index));
-        if(host instanceof WatchActivity && session!=null) {
-            WatchActivity watch=(WatchActivity)host;
-            final PlaybackSources current=trace;
-            trace.firstFrameDeadline=()->{
-                if(!watch.waitingForLiveVideo(next)||next.getPlayerError()!=null)return;
-                androidx.media3.common.Tracks tracks=next.getCurrentTracks();
-                if(next.isPlaying() && tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO)
-                        && !tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO))return;
-                watch.recoverLiveVideo(next,"לא התקבלה תמונת וידאו מהמקור בתוך 22 שניות");
-            };
-            current.timeout.postDelayed(current.firstFrameDeadline,22000);
-        }
+        trace.options=options;
+        trace.current=index;
+        Bundle feed=options.get(index);
+        feed.putInt("feedAttempts",feed.getInt("feedAttempts")+1);
+        feed.remove("firstFrame");
+        feed.putString("feedState","מתחבר");
+        feed.putString("videoStage","ממתין לתמונה");
+        trace.refresh();
     }
-
-    private void observe(Player next, ArrayList<Bundle> entries, int index) {
-        cancelDeadline();
-        Player previous = player.get();
-        if (previous != null && listener != null) previous.removeListener(listener);
-        if(previous instanceof ExoPlayer && analytics!=null)((ExoPlayer)previous).removeAnalyticsListener(analytics);
-        analytics=null;
-        options = entries;
-        current = index;
-        player = new WeakReference<>(next);
-        Bundle feed = entries.get(index);
-        feed.putInt("feedAttempts", feed.getInt("feedAttempts") + 1);
-        feed.putString("feedState", "מתחבר");
-        feed.putString("videoStage","ממתין לנתונים ראשונים");
-        if(next instanceof ExoPlayer){
-            analytics=new AnalyticsListener(){
-                @Override public void onLoadCompleted(EventTime time,LoadEventInfo load,MediaLoadData data){
-                    if(analytics!=this || feed.getBoolean("firstFrame"))return;
-                    if(data.dataType==C.DATA_TYPE_MANIFEST)feed.putString("videoStage","התקבלה רשימת שידור");
-                    if(data.dataType==C.DATA_TYPE_MEDIA)feed.putString("videoStage","התקבלו נתוני מדיה");
-                    refresh();
-                }
-                @Override public void onLoadError(EventTime time,LoadEventInfo load,MediaLoadData data,IOException e,boolean canceled){
-                    if(analytics!=this || canceled)return;
-                    String what=data.dataType==C.DATA_TYPE_MANIFEST?"רשימת שידור":data.dataType==C.DATA_TYPE_MEDIA?"מקטע מדיה":"בקשת נתונים";
-                    String detail=e instanceof HttpDataSource.InvalidResponseCodeException
-                            ?"HTTP "+((HttpDataSource.InvalidResponseCodeException)e).responseCode:"שגיאת טעינה";
-                    feed.putString("loadError",what+" · "+detail);refresh();
-                }
-                @Override public void onVideoDecoderInitialized(EventTime time,String decoder,long timestamp,long duration){
-                    if(analytics==this){feed.putString("decoder",label(decoder));refresh();}
-                }
-            };
-            ((ExoPlayer)next).addAnalyticsListener(analytics);
-        }
-        feed.remove("firstFrame");feed.remove("decoder");
-        listener = new Player.Listener() {
-            @Override public void onRenderedFirstFrame(){
-                if(listener==this){countView();cancelDeadline();feed.remove("retriedLivePicture");feed.putBoolean("firstFrame",true);feed.putString("videoStage","הוצגה תמונה");refresh();}
-            }
-            @Override public void onPlaybackStateChanged(int state) {
-                if (listener != this) return;
-                if (state == Player.STATE_READY) feed.putString("feedState", "מוכן לניגון");
-                else if (state == Player.STATE_BUFFERING) feed.putString("feedState", "ממתין לנתונים");
-                else if (state == Player.STATE_ENDED) feed.putString("feedState", "השידור הסתיים");
-                refresh();
-            }
-            @Override public void onIsPlayingChanged(boolean playing) {
-                if (listener != this) return;
-                if (playing && next.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO)
-                        && !next.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO))countView();
-                if (playing) feed.putString("feedState", "מתנגן");
-                else if ("מתנגן".equals(feed.getString("feedState"))) feed.putString("feedState", "הניגון נעצר");
-                refresh();
-            }
-            @Override public void onPlayerError(PlaybackException error) {
-                if (listener == this) {
-                    cancelDeadline();
-                    String why=reason(error);
-                    fail(feed,why);
-                    androidx.media3.ui.PlayerView view=viewport.get();
-                    if(view!=null && feed.containsKey("origin") && current+1==options.size())
-                        view.setCustomErrorMessage("הצפייה החוזרת נעצרה\n"+why);
-                }
-            }
-        };
-        next.addListener(listener);
-        refresh();
+    static void update(Activity host) {
+        PlaybackSources trace=screens.get(host);
+        if(trace!=null)trace.refresh();
     }
-
-    static String reason(PlaybackException error) {
-        for (Throwable t = error; t != null; t = t.getCause()) {
-            if (t instanceof HttpDataSource.InvalidResponseCodeException) {
-                int code = ((HttpDataSource.InvalidResponseCodeException)t).responseCode;
-                String detail;
-                switch (code) {
-                    case 401: detail = "נדרש אימות"; break;
-                    case 403: detail = "הגישה נדחתה"; break;
-                    case 404: case 410: detail = "המשאב אינו זמין בכתובת שסיפק המקור"; break;
-                    case 429: detail = "השרת הגביל את מספר הבקשות"; break;
-                    default: detail = "השרת החזיר שגיאה";
-                }
-                return "HTTP " + code + " · " + detail;
-            }
-            if (t instanceof UnknownHostException) return "לא ניתן לאתר את השרת (DNS)";
-            if (t instanceof SocketTimeoutException) return "פג הזמן להמתנה לתשובת השרת";
-        }
-        return "שגיאת נגן · " + error.getErrorCodeName();
-    }
-
     private void fail(Bundle feed, String why) {
         feed.putString("feedState", "נכשל");
         feed.putString("feedFailure", why);
@@ -235,30 +102,17 @@ final class PlaybackSources {
         refresh();
     }
 
-    static void compatibilityStarted(Activity host) {
-        PlaybackSources s=screens.get(host);
-        if(s==null)return;
-        s.cancelDeadline();
-        Player previous=s.player.get();
-        if(previous!=null && s.listener!=null)previous.removeListener(s.listener);
-        if(previous instanceof ExoPlayer && s.analytics!=null)((ExoPlayer)previous).removeAnalyticsListener(s.analytics);
-        s.listener=null;
-        s.analytics=null;
-    }
-
     static void videoFailure(Activity host,String why){
         PlaybackSources trace=screens.get(host);
         if(trace!=null)trace.fail(trace.options.get(trace.current),why);
     }
 
-    static void advance(Activity host, Player player) {
+    static void advance(Activity host) {
         PlaybackSources trace = screens.get(host);
-        if (trace == null || player == null || trace.current + 1 >= trace.options.size()) return;
+        if (trace == null || trace.current + 1 >= trace.options.size()) return;
         Bundle feed = trace.options.get(trace.current);
         if (!"נכשל".equals(feed.getString("feedState"))) {
-            PlaybackException error = player.getPlayerError();
-            trace.fail(feed, error != null ? reason(error) : player.getPlaybackState() == Player.STATE_ENDED
-                    ? "השידור החי הסתיים במקור" : "הנגן המתין לנתונים במשך 22 שניות");
+            trace.fail(feed, "הנגן לא הצליח להמשיך במקור הנבחר");
         }
         Toast.makeText(host, "מקור " + (trace.current + 1) + " · " + feed.getString("feedFailure")
                 + "\nעובר למקור " + (trace.current + 2) + " מתוך " + trace.options.size(), Toast.LENGTH_SHORT).show();

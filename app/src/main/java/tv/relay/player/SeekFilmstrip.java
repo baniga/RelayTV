@@ -10,9 +10,6 @@ import android.os.Handler;
 import android.util.LruCache;
 import android.view.*;
 import android.widget.*;
-import androidx.media3.common.*;
-import androidx.media3.exoplayer.*;
-import androidx.media3.exoplayer.source.MediaSource;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -20,8 +17,6 @@ import java.util.*;
 final class SeekFilmstrip extends FrameLayout {
     interface Source {
         Bundle at(long seconds);
-        MediaSource media(Bundle option);
-        ExoPlayer episodePlayer();
         void commit();
     }
     MinutePreviews minutes;
@@ -35,11 +30,10 @@ final class SeekFilmstrip extends FrameLayout {
     private final Set<Long> attempted=new HashSet<>();
     private final LruCache<Long,Bitmap> cache=new LruCache<>(45);
     private final SimpleDateFormat clock=new SimpleDateFormat("HH:mm:ss",Locale.ROOT);
-    private ExoPlayer decoder;
+    private VlcPlayback decoder;
     private TextureView texture;
-    private Surface output;
     private long loading=-1,selected=-1;
-    private boolean released,centerReady,wall,borrowed;
+    private boolean released,centerReady,wall;
     private final Runnable load=this::next, timeout=()->finishFrame(null),commit=this::commitSelection;
     private void commitSelection(){if(isOpen()&&released)source.commit();}
     SeekFilmstrip(Context c,Source src){
@@ -94,20 +88,17 @@ final class SeekFilmstrip extends FrameLayout {
                 public void onSurfaceTextureAvailable(SurfaceTexture buffer,int w,int h){
                     if(texture!=view)return;
                     try{
-                        if(decoder==null){
-                            decoder=source.episodePlayer();borrowed=decoder!=null;
-                            if(!borrowed){
-                                decoder=new ExoPlayer.Builder(getContext()).build();
-                                decoder.setTrackSelectionParameters(decoder.getTrackSelectionParameters().buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).setMaxVideoSize(640,360).build());
-                                decoder.setVolume(0);decoder.setPlayWhenReady(false);
-                                decoder.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException ex){if(decoder!=null&&decoder.getPlayerError()==ex)finishFrame(null);}});
-                            }
-                        }
+                        decoder=new VlcPlayback(getContext(),null,view,new VlcPlayback.Events(){
+                            public void playing(){}
+                            public void ended(){}
+                            public void failed(String reason){ui.post(()->{if(texture==view)finishFrame(null);});}
+                        });
                         long offset=option.getLong("previewMs");
-                        if(borrowed)decoder.seekTo(offset);
-                        output=new Surface(buffer);decoder.setVideoSurface(output);
-                        if(!borrowed){decoder.setMediaSource(source.media(option),offset);decoder.prepare();}
+                        if(ArchiveDvr.shift(option)){
+                            option.putString("url",ArchiveDvr.urlAt(option,option.getLong("origin")+offset/1000));
+                            offset=0;
+                        }
+                        decoder.open(option,offset,true,false);
                     }catch(RuntimeException unsupported){ui.post(()->{if(texture==view)finishFrame(null);});}
                 }
                 public void onSurfaceTextureSizeChanged(SurfaceTexture b,int w,int h){}
@@ -138,15 +129,12 @@ final class SeekFilmstrip extends FrameLayout {
         ui.removeCallbacks(timeout);loading=-1;
         if(texture!=null){
             TextureView old=texture;texture=null;
-            if(decoder!=null&&output!=null)decoder.clearVideoSurface(output);
-            if(decoder!=null&&!borrowed){decoder.stop();decoder.clearMediaItems();}
-            if(output!=null){output.release();output=null;}
+            if(decoder!=null){decoder.close();decoder=null;}
             decoderHost.removeView(old);
         }
     }
     void hide(){
         selected=-1;ui.removeCallbacksAndMessages(null);dropRequest();setVisibility(GONE);
-        if(decoder!=null&&!borrowed)decoder.release();decoder=null;borrowed=false;
     }
     void clear(){hide();cache.evictAll();}
 }

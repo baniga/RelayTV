@@ -18,8 +18,8 @@ android {
         applicationId 'tv.relay.player.community'
         minSdk 23
         targetSdk 35
-        versionCode 43
-        versionName '1.14.13'
+        versionCode 45
+        versionName '1.14.15'
         buildConfigField 'String', 'TELEGRAM_APP', '"' + (telegramId ? telegramId + ':' + telegramHash : '') + '"'
     }
     splits {
@@ -39,9 +39,6 @@ dependencies {
     implementation('io.github.tdlib-android:core:0.1.1@aar') { transitive = false }
     implementation 'com.google.mlkit:translate:17.0.3'
     implementation 'com.google.zxing:core:3.4.1'
-    implementation 'androidx.media3:media3-exoplayer:1.6.1'
-    implementation 'androidx.media3:media3-exoplayer-hls:1.6.1'
-    implementation 'androidx.media3:media3-ui:1.6.1'
     implementation 'org.videolan.android:libvlc-all:3.6.5'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250107'
