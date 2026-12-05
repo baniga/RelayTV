@@ -148,12 +148,18 @@ final class ReplayShelf extends LinearLayout {
         List<String> options=new ArrayList<>(genres);
         if(!genre.isEmpty()&&!options.contains(genre))options.add(genre);
         options.add(0,"כל הקטגוריות");
-        new AlertDialog.Builder(getContext()).setTitle("קטגוריית תוכנית").setSingleChoiceItems(
-                options.toArray(new String[0]),genre.isEmpty()?0:options.indexOf(genre),(dialog,index)->{
+        int selected=genre.isEmpty()?0:options.indexOf(genre);
+        AlertDialog picker=new AlertDialog.Builder(getContext()).setTitle("קטגוריית תוכנית").setSingleChoiceItems(
+                options.toArray(new String[0]),selected,(dialog,index)->{
                     genre=index==0?"":options.get(index);
                     genreButton.setText(genre.isEmpty()?"קטגוריית תוכנית":genre);
                     dialog.dismiss();rebuild();
-                }).setNegativeButton("ביטול",null).show();
+                }).setNegativeButton("ביטול",null).create();
+        picker.setOnShowListener(ignored->{
+            ListView choices=picker.getListView();
+            choices.setFocusableInTouchMode(true);choices.requestFocus();choices.setSelection(selected);
+        });
+        picker.show();
     }
     private void search(){
         EditText edit=new EditText(getContext());edit.setSingleLine();edit.setHint("שם תוכנית, פרק, ערוץ או קטגוריה");edit.setText(query);edit.selectAll();

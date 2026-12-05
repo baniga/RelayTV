@@ -206,10 +206,13 @@ public final class PlaybackProbe extends Instrumentation {
             open.invoke(main,browser);return (ReplayShelf)field(current.invoke(main),"shelf");
         });
         until(()->((java.util.List<?>)field(shelf,"cards")).size()==2,"Missing cached programmes");
-        onUi(()->{((android.view.View)field(shelf,"genreButton")).performClick();return null;});
-        // All categories is initially selected. Both fixture categories are below it.
+        setInTouchMode(false);waitForIdleSync();
+        onUi(()->{if(!((android.view.View)field(shelf,"genreButton")).requestFocus())throw new AssertionError("Genre filter cannot take focus");return null;});
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);waitForIdleSync();
+        until(()->!main.hasWindowFocus(),"Category picker did not open");
+        // The TV programme list owns focus, with All categories initially selected.
         sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
-        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        waitForIdleSync();sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
         until(()->!((String)field(shelf,"genre")).isEmpty() && ((java.util.List<?>)field(shelf,"cards")).size()==1,"Category selection did not filter the archive");
         results.putBoolean("catchupCategory",true);
     }
