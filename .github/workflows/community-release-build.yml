@@ -1,0 +1,52 @@
+name: Package the Community edition
+on:
+  push:
+    branches: [packaging/replay-genres-1.14.20]
+    paths: [.github/workflows/community-release-build.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ff9d4b43e1dc3b6697bffabf57e11bb54575424
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore official Community registration and build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release download v1.14.19 -p 'RelayTV-Community-1.14.19-armeabi-v7a.apk' -O baseline.apk
+          python3 - <<'PY'
+          import zipfile,re,os
+          with zipfile.ZipFile("baseline.apk") as z:
+              values=set()
+              for n in z.namelist():
+                  if re.fullmatch(r"classes\d*\.dex",n):
+                      values.update(re.findall(rb"\b[1-9]\d{4,9}:[a-f0-9]{32}\b",z.read(n)))
+          assert len(values)==1
+          a,b=values.pop().decode().split(":")
+          with open(os.environ["GITHUB_ENV"],"a") as out:
+              for k,v in [("RELAY_TELEGRAM_API_ID",a),("RELAY_TELEGRAM_API_HASH",b)]:
+                  print("::add-mask::"+v)
+                  out.write(k+"="+v+"\n")
+          PY
+      - run: |
+          ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx4g -PrequireTelegramRegistration=true :app:assembleRelease
+          mkdir out
+          for arch in arm64-v8a armeabi-v7a universal; do
+            suffix=-$arch
+            if test "$arch" = universal; then suffix=; fi
+            cp "app/build/outputs/apk/release/app-$arch-release-unsigned.apk" "out/RelayTV-Community-1.14.20$suffix.apk"
+          done
+          sha256sum out/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks-Community
+          path: out
+          compression-level: 0
