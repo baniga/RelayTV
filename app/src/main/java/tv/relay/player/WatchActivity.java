@@ -188,8 +188,10 @@ public final class WatchActivity extends Activity {
         if(pendingTime<0)scrubNow=System.currentTimeMillis()/1000;
         long at=pendingTime>=0?pendingTime:Math.min(scrubNow,viewedTime());
         pendingTime=ReplayTime.target(at,direction,repeats,channel().days,scrubNow);
+        if(!ReplayTime.liveEdge(pendingTime,scrubNow))
+            pendingTime=Math.max(scrubNow-channel().days*86400L,Math.min(scrubNow,MinutePreviews.slot(pendingTime)));
         strip.close();
-        filmstrip.show(pendingTime,scrubNow-channel().days*86400L,scrubNow,60,true,channel().name());
+        filmstrip.show(pendingTime,scrubNow-channel().days*86400L,scrubNow,30,true,channel().name());
     }
     private void shiftMovie(int direction,int repeats){
         if(episodeOriginMs<0){
@@ -296,6 +298,8 @@ public final class WatchActivity extends Activity {
             if(!picture){PlaybackSources.rendered(this);feed.putBoolean("firstFrame",!audioOnly);picture=true;}
             progressAt=now;
         }
+        if(session!=null && progressing && !filmstrip.isOpen() && player.video.isPlaying())
+            previews.capture(surface,viewedTime());
         if(!player.wantsPlay())progressAt=now;
         if(stats!=null && now-measuredAt>=3000){
             int frames=shown-shownBefore;
@@ -306,7 +310,7 @@ public final class WatchActivity extends Activity {
             String output=frames>0?String.format(Locale.ROOT,"%.1f FPS בפלט · %d אבדו",frames*1000.0/(now-measuredAt),lost):"קצב הפלט אינו זמין";
             if(picture)feed.putString("videoStage",source.isEmpty()?output:source+" · "+output);
             if(session!=null && live){
-                if(!player.wantsPlay() || !progressing || lost>1){
+                if(!player.video.isPlaying() || !progressing || lost>1 || player.video.getTotalBufferedDuration()<3000){
                     previews.pause();previewAfter=now+15000;
                 }else if(now>=previewAfter)previews.resume();
             }

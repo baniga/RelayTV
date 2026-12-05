@@ -2,7 +2,7 @@ package tv.relay.player;
 
 final class ReplayTime {
     static long target(long base,int direction,int repeats,int archiveDays,long now){
-        long step=repeats<3?60:repeats<10?300:900;
+        long step=repeats<3?30:repeats<10?300:900;
         long first=now-Math.max(0,archiveDays)*86400L;
         return Math.max(first,Math.min(now,base+direction*step));
     }

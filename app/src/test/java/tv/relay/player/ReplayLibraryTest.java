@@ -35,7 +35,7 @@ public class ReplayLibraryTest {
     }
     @Test public void directSeekClampsToArchiveAndLiveAndAccelerates(){
         long now=1000000,first=now-86400;
-        assertEquals(now-60,ReplayTime.target(now,-1,0,1,now));
+        assertEquals(now-30,ReplayTime.target(now,-1,0,1,now));
         assertEquals(now-300,ReplayTime.target(now,-1,3,1,now));
         assertEquals(now-900,ReplayTime.target(now,-1,10,1,now));
         assertEquals(first,ReplayTime.target(first+5,-1,10,1,now));

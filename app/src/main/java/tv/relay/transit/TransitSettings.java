@@ -50,7 +50,7 @@ public final class TransitSettings extends Activity {
         status=txt("≈  שעה מתוכננת     ·     ללא סימון  זמן אמת",13,MUTED);left.addView(status);
         left.addView(txt("Wiener Linien · Stadt Wien (data.wien.gv.at)\nMobility Database · נתוני מפעילי התחבורה\nחיפוש עולמי: Photon · © OpenStreetMap contributors",11,MUTED));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);shell.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));menu=col();menu.setPadding(0,dp(7),0,0);scroll.addView(menu);
-        TextView enabled=action(menu,"הצגה בזמן צפייה     "+(p.getBoolean("enabled",true)?"פעילה":"כבויה"),()->{
+        TextView enabled=action(menu,"הצגה בכל המסכים     "+(p.getBoolean("enabled",true)?"פעילה":"כבויה"),()->{
             boolean on=!p.getBoolean("enabled",true);p.edit().putBoolean("enabled",on).apply();home("enabled");if(autoActive())automatic(true);
         });enabled.setTag("enabled");
         Place chosen=chosen(this);boolean manual=p.getBoolean("manual",false)&&chosen!=null;

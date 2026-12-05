@@ -19,8 +19,8 @@ android {
         testInstrumentationRunner 'tv.relay.player.PlaybackProbe'
         minSdk 23
         targetSdk 35
-        versionCode 46
-        versionName '1.14.16'
+        versionCode 47
+        versionName '1.14.17'
         buildConfigField 'String', 'TELEGRAM_APP', '"' + (telegramId ? telegramId + ':' + telegramHash : '') + '"'
     }
     splits {

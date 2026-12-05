@@ -33,7 +33,8 @@ final class SeekFilmstrip extends FrameLayout {
     private ExoPlayback decoder;
     private TextureView texture;
     private long loading=-1,selected=-1;
-    private boolean released,centerReady,wall;
+    private boolean released,wall;
+    private int direction=-1;
     private final Runnable load=this::next, timeout=()->finishFrame(null),commit=this::commitSelection;
     private void commitSelection(){if(isOpen()&&released)source.commit();}
     SeekFilmstrip(Context c,Source src){
@@ -58,30 +59,45 @@ final class SeekFilmstrip extends FrameLayout {
     private TextView label(int size,int color){TextView v=new TextView(getContext());v.setTextSize(size);v.setTextColor(color);return v;}
     boolean isOpen(){return selected>=0;}
     void show(long at,long min,long max,long step,boolean clockTime,String title){
+        if(selected>=0 && selected!=at)direction=Long.compare(at,selected);
+        if(clockTime&&minutes!=null)minutes.browsing(true);
         if(clockTime)clock.setTimeZone(EpgClock.screenZone(getContext()));selected=at;wall=clockTime;released=false;setVisibility(VISIBLE);heading.setText(title+"    ·    "+format(at));
         ui.removeCallbacks(commit);ui.removeCallbacks(load);attempted.clear();
-        boolean keep=false;
+        boolean keep=loading==at;
         for(int i=0;i<5;i++){
             long time=at+(i-2)*step;points[i]=time<min||time>max?-1:time;
-            if(points[i]>=0&&points[i]==loading)keep=true;
+
             Bitmap bitmap=points[i]<0?null:cache.get(points[i]);if(bitmap==null&&clockTime&&points[i]>=0&&minutes!=null)bitmap=minutes.get(points[i]);images[i].setImageBitmap(bitmap);
             ((View)images[i].getParent()).setVisibility(points[i]<0?INVISIBLE:VISIBLE);
             times[i].setText(points[i]<0?"":format(time));
         }
-        if(!keep)dropRequest();centerReady=cache.get(selected)!=null;ui.postDelayed(load,110);
+        if(!keep)dropRequest();ui.postDelayed(load,150);
     }
     private String format(long s){
         if(wall)return clock.format(new Date(s*1000));
         return s>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",s/3600,s/60%60,s%60):String.format(Locale.ROOT,"%d:%02d",s/60,s%60);
     }
     void releaseKey(){if(!isOpen())return;released=true;scheduleCommit();}
-    private void scheduleCommit(){ui.removeCallbacks(commit);if(released)ui.postDelayed(commit,centerReady?2500:8500);}
+    private void scheduleCommit(){ui.removeCallbacks(commit);if(released)ui.postDelayed(commit,2200);}
     private void next(){
         if(!isOpen()||loading>=0)return;
-        for(int slot:new int[]{2,1,3,0,4}){
-            long time=points[slot];if(time<0||cache.get(time)!=null||!attempted.add(time))continue;
-            Bundle option=source.at(time);if(option==null){if(slot==2){centerReady=true;scheduleCommit();}continue;}
+        for(int slot:new int[]{2,2+direction,2-direction,2+2*direction,2-2*direction}){
+            long time=points[slot];
+            if(time<0||cache.get(time)!=null||!attempted.add(time))continue;
             loading=time;
+            if(wall && minutes!=null){
+                minutes.request(time,(image,allowed)->{
+                    if(loading!=time || !isOpen())return;
+                    if(image!=null||!allowed)finishFrame(image);
+                    else openDecoder(time);
+                });
+            }else openDecoder(time);
+            return;
+        }
+    }
+    private void openDecoder(long time){
+            Bundle option=source.at(time);
+            if(option==null){finishFrame(null);return;}
             TextureView view=new TextureView(getContext());texture=view;
             view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
                 boolean queued;
@@ -104,7 +120,7 @@ final class SeekFilmstrip extends FrameLayout {
                 public void onSurfaceTextureSizeChanged(SurfaceTexture b,int w,int h){}
                 public boolean onSurfaceTextureDestroyed(SurfaceTexture b){return true;}
                 public void onSurfaceTextureUpdated(SurfaceTexture b){
-                    if(texture!=view||queued)return;
+                    if(texture!=view||queued||decoder==null||!decoder.hasPicture())return;
 
                     queued=true;
                     // TextureView invokes this callback while drawing; detach it only after that draw returns.
@@ -116,17 +132,15 @@ final class SeekFilmstrip extends FrameLayout {
                     });
                 }
             });
-            decoderHost.addView(view,new LayoutParams(-1,-1));ui.postDelayed(timeout,4200);return;
-        }
+            decoderHost.addView(view,new LayoutParams(-1,-1));ui.postDelayed(timeout,4200);
     }
     private void finishFrame(Bitmap frame){
         if(loading<0)return;long time=loading;
-        if(frame!=null){cache.put(time,frame);for(int i=0;i<5;i++)if(points[i]==time)images[i].setImageBitmap(frame);}
-        if(time==selected){centerReady=true;scheduleCommit();}
+        if(frame!=null){if(wall && texture!=null && minutes!=null)minutes.store(time,frame);cache.put(time,frame);for(int i=0;i<5;i++)if(points[i]==time)images[i].setImageBitmap(frame);}
         dropRequest();ui.post(load);
     }
     private void dropRequest(){
-        ui.removeCallbacks(timeout);loading=-1;
+        ui.removeCallbacks(timeout);if(loading>=0 && wall && minutes!=null)minutes.cancelRequest();loading=-1;
         if(texture!=null){
             TextureView old=texture;texture=null;
             if(decoder!=null){decoder.close();decoder=null;}
@@ -134,7 +148,7 @@ final class SeekFilmstrip extends FrameLayout {
         }
     }
     void hide(){
-        selected=-1;ui.removeCallbacksAndMessages(null);dropRequest();setVisibility(GONE);
+        selected=-1;ui.removeCallbacksAndMessages(null);dropRequest();if(minutes!=null)minutes.browsing(false);setVisibility(GONE);
     }
     void clear(){hide();cache.evictAll();}
 }

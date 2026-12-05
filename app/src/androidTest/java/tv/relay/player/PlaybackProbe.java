@@ -176,6 +176,76 @@ public final class PlaybackProbe extends Instrumentation {
         Method zap=WatchActivity.class.getDeclaredMethod("zap",int.class);zap.setAccessible(true);
         onUi(()->{zap.invoke(screen,1);zap.invoke(screen,-1);zap.invoke(screen,1);return null;});
         moving();assertTrack(out,"afterZap");
+        thumbnails(session,channels.get(1),out);
+        transitEdges(out);
+    }
+
+    private Object field(Object host,String name)throws Exception{
+        Field f=host.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(host);
+    }
+    private void thumbnails(LiveSession session,Channels.Channel channel,Bundle out)throws Exception{
+        MinutePreviews cache=onUi(()->(MinutePreviews)field(screen,"previews"));
+        SeekFilmstrip strip=onUi(()->(SeekFilmstrip)field(screen,"filmstrip"));
+        long now=System.currentTimeMillis()/1000;
+        long key=MinutePreviews.slot(now)-600;
+        until(()->{
+            cache.capture((android.view.SurfaceView)field(screen,"surface"),key);
+            return cache.get(key)!=null;
+        },"Live thumbnail missing");
+        onUi(()->{
+            android.graphics.Bitmap image=cache.get(key);
+            strip.show(key,key-120,key+120,30,true,"Preview");
+            android.widget.ImageView center=((android.widget.ImageView[])field(strip,"images"))[2];
+            if(!(center.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) ||
+                ((android.graphics.drawable.BitmapDrawable)center.getDrawable()).getBitmap()!=image)
+                throw new AssertionError("Filmstrip missed a memory hit");
+            strip.hide();return null;
+        });
+        PreviewArchive archive=new PreviewArchive(session,channel,getTargetContext().getCacheDir());
+        long first=now-now%300-300+5;
+        long before=SystemClock.elapsedRealtime();
+        android.graphics.Bitmap a=archive.frame(first,()->true);
+        long cold=SystemClock.elapsedRealtime()-before;
+        before=SystemClock.elapsedRealtime();
+        android.graphics.Bitmap b=archive.frame(first+30,()->true);
+        if(a==null || b==null || a.getWidth()!=224 || a.sameAs(b))
+            throw new AssertionError("Expected distinct timestamped archive pictures");
+        out.putString("previews","live capture, immediate cache hit, archive "+cold+"/"+(SystemClock.elapsedRealtime()-before)+" ms");
+    }
+    private void transitEdges(Bundle out)throws Exception{
+        android.content.SharedPreferences prefs=getTargetContext().getSharedPreferences("transit-v1",0);
+        final int old=prefs.getInt("layout",0);final boolean enabled=prefs.getBoolean("enabled",true);
+        android.app.Activity settings=null;
+        try{
+            onUi(()->{prefs.edit().putBoolean("enabled",true).putInt("layout",3).apply();return null;});
+            until(()->{
+                android.view.View root=screen.findViewById(android.R.id.content);
+                android.view.View tile=(android.view.View)field(field(screen.getApplication(),"watch"),"tile");
+                return tile.isAttachedToWindow() && tile.getLeft()==0 && tile.getHeight()==root.getHeight() &&
+                    tile.getWidth()>0 && tile.getWidth()<root.getWidth()/4 &&
+                    root.getPaddingTop()==0 && root.getPaddingBottom()==0 && root.getPaddingLeft()==0;
+            },"Side strip changed the video viewport");
+            settings=startActivitySync(new Intent(getTargetContext(),tv.relay.transit.TransitSettings.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final android.app.Activity menu=settings;
+            for(int edge:new int[]{3,1,2,4,0}){
+                onUi(()->{prefs.edit().putInt("layout",edge).apply();return null;});
+                until(()->{
+                    Object controller=field(menu.getApplication(),"watch");
+                    android.view.View root=menu.findViewById(android.R.id.content);
+                    android.view.View tile=(android.view.View)field(controller,"tile");
+                    return field(controller,"root")==root && tile.isAttachedToWindow() && tile.getWidth()>0 &&
+                        (root.getPaddingLeft()>0)==(edge==3) && (root.getPaddingTop()>0)==(edge==1) &&
+                        (root.getPaddingRight()>0)==(edge==4) && (root.getPaddingBottom()>0)==(edge==2);
+                },"Incorrect menu padding for edge "+edge);
+            }
+            onUi(()->{prefs.edit().putBoolean("enabled",false).apply();return null;});
+            until(()->field(menu.getApplication(),"watch")==null,"Transit remained enabled");
+            out.putBoolean("transitEdges",true);
+        }finally{
+            onUi(()->{prefs.edit().putBoolean("enabled",enabled).putInt("layout",old).apply();return null;});
+            if(settings!=null)runOnMainSync(settings::finish);
+        }
     }
 
     private void fakeTelegram(File input) throws Exception {

@@ -2,86 +2,140 @@ package tv.relay.player;
 
 import android.content.Context;
 import android.graphics.*;
-import android.media.MediaMetadataRetriever;
 import android.os.*;
 import android.util.LruCache;
+import android.view.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
-import static tv.relay.player.Catalog.Program;
 
-/** Keep small minute thumbnails for the last two hours of the tuned channel. */
+/** Thirty-second samples of the selected channel, retained locally for two hours. */
 final class MinutePreviews {
+    interface Result { void ready(Bitmap image,boolean mayOpenPlayer); }
     private final File root;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private final LruCache<Long,Bitmap> frames=new LruCache<>(121);
-    private final Set<Long> missed=new HashSet<>();
-    private boolean running;
+    private final LruCache<Long,Bitmap> frames=new LruCache<>(32);
+    private final Set<Long> completed=new HashSet<>();
+    private boolean running,closed,foreground,capturing,busy;
     private volatile int generation;
-    private long checked, retryAfter;
+    private long checked,retryAfter,lastCapture=Long.MIN_VALUE;
     private boolean spare;
     private File directory;
     private LiveSession session;
     private Channels.Channel channel;
+    private PreviewArchive archive;
     private final Runnable next=this::next;
     MinutePreviews(Context c){root=new File(c.getCacheDir(),"preview-minutes-v1");}
+    static long slot(long seconds){return (seconds+15)/30*30;}
+    Bitmap get(long seconds){return frames.get(slot(seconds));}
     void bind(LiveSession s,Channels.Channel c){
-        if(session==s&&channel==c)return;
-        pause();frames.evictAll();missed.clear();session=s;channel=c;checked=retryAfter=0;
+        if(session==s && channel==c)return;
+        pause();generation++;frames.evictAll();completed.clear();session=s;channel=c;
+        checked=retryAfter=0;lastCapture=Long.MIN_VALUE;spare=false;
         Catalog.Item item=new Catalog.Item();item.url=s.provider.store.dir.getName()+"/"+Channels.anchor(c.primary());
         directory=new File(root,Channels.anchor(item).substring(2));
+        archive=new PreviewArchive(s,c,root.getParentFile());
+        io.execute(()->clean(System.currentTimeMillis()/1000));
     }
-    void resume(){if(!running&&channel!=null&&channel.days>0){running=true;ui.postDelayed(next,1500);}}
-    void pause(){if(!running)return;running=false;generation++;ui.removeCallbacks(next);}
-    void close(){pause();io.shutdownNow();}
-    Bitmap get(long sec){return frames.get(minute(sec));}
-    static long minute(long t){return t-t%60;}
+    void capture(SurfaceView surface,long seconds){
+        if(Build.VERSION.SDK_INT<24||closed||channel==null||channel.days<=0||capturing||foreground)return;
+        long key=slot(seconds);
+        if(Math.abs(key-seconds)>4||lastCapture==key||!surface.getHolder().getSurface().isValid())return;
+        Bitmap image=Bitmap.createBitmap(224,126,Bitmap.Config.ARGB_8888);
+        File dest=directory;capturing=true;int ticket=generation;
+        try{
+            PixelCopy.request(surface,image,status->{
+                capturing=false;
+                if(status!=PixelCopy.SUCCESS||closed||generation!=ticket)return;
+                lastCapture=key;remember(key,image);io.execute(()->save(dest,key,image));
+            },ui);
+        }catch(IllegalArgumentException e){capturing=false;}
+    }
+    void resume(){if(!running&&!closed&&channel!=null&&channel.days>0){running=true;schedule(1500);}}
+    void pause(){if(running){running=false;if(!foreground)generation++;}ui.removeCallbacks(next);}
+    void browsing(boolean on){
+        if(foreground==on)return;
+        foreground=on;generation++;ui.removeCallbacks(next);
+        if(!on)schedule(3000);
+    }
+    void close(){closed=true;generation++;ui.removeCallbacks(next);io.shutdownNow();}
+    private void schedule(long ms){ui.removeCallbacks(next);if(running&&!foreground&&!closed)ui.postDelayed(next,ms);}
     private void next(){
-        if(!running)return;
-        final int ticket=generation;final LiveSession s=session;final Channels.Channel c=channel;final File dir=directory;
-        long now=System.currentTimeMillis()/1000,base=minute(now);long target=-1;
-        for(int i=1;i<=120;i++){long slot=base-i*60;if(frames.get(slot)==null&&!missed.contains(slot)){target=slot;break;}}
-        if(target<0){missed.clear();ui.postDelayed(next,30000);return;}
-        long slot=target;boolean check=now>=checked;
+        long now=System.currentTimeMillis()/1000;
+        if(!running||foreground||closed||channel==null)return;
+        if(busy||now<retryAfter){schedule(5000);return;}
+        long end=now-now%30;
+        for(Iterator<Long> it=completed.iterator();it.hasNext();)if(it.next()<end-7200)it.remove();
+        for(long key=end-30;key>=end-3600;key-=30){
+            if(!completed.contains(key)){load(key,false,null);return;}
+        }
+        schedule(15000);
+    }
+    void request(long seconds,Result result){
+        long key=slot(seconds);Bitmap hit=frames.get(key);
+        if(hit!=null){result.ready(hit,true);return;}
+        load(key,true,result);
+    }
+    void cancelRequest(){generation++;}
+    private void load(long key,boolean interactive,Result callback){
+        if(closed||directory==null){if(callback!=null)callback.ready(null,true);return;}
+        File dir=directory;LiveSession s=session;PreviewArchive source=archive;
+        int ticket=generation;boolean cachedPermit=spare;long expiry=checked;
+        if(!interactive)busy=true;
         io.execute(()->{
-            if(ticket!=generation)return;
-            File f=new File(dir,slot+".jpg");Bitmap b=f.isFile()?BitmapFactory.decodeFile(f.getPath()):null;
-            boolean allowed=spare;
-            if(b==null&&s.provider.source.xc()&&check)allowed=s.provider.sparePreviewConnection();
-            boolean fetched=b==null;
-            if(ticket==generation&&b==null&&(!s.provider.source.xc()||allowed)&&now>=retryAfter){
-                List<Bundle> options=s.options(c,new Program("",slot,Math.min(now,slot+60),null));
-                for(Bundle opt:options){if(ticket!=generation||Thread.currentThread().isInterrupted())break;b=extract(opt,slot);if(b!=null)break;}
-                if(b!=null)try{
-                    dir.mkdirs();File tmp=File.createTempFile("frame-",".tmp",dir);
-                    try{try(OutputStream out=new FileOutputStream(tmp)){b.compress(Bitmap.CompressFormat.JPEG,74,out);}android.system.Os.rename(tmp.getPath(),f.getPath());}
-                    finally{tmp.delete();}
-                    clean(base);
-                }catch(Exception ignored){}
-            }
-            final Bitmap image=b;final boolean permit=allowed;
-            ui.post(()->{if(!running||ticket!=generation)return;if(check){checked=now+60;spare=permit;}
-                if(image!=null)frames.put(slot,image);else{missed.add(slot);retryAfter=now+20;}
-                ui.postDelayed(next,image==null?20000:fetched?10000:600);
+            Bitmap bitmap=null;boolean permitted=cachedPermit;long now=System.currentTimeMillis()/1000;
+            boolean requested=false;
+            try{
+                if(ticket==generation){
+                    File file=new File(dir,key+".jpg");
+                    if(file.isFile())bitmap=BitmapFactory.decodeFile(file.getPath());
+                    if(bitmap==null && ticket==generation){
+                        if(!s.provider.source.xc())permitted=true;
+                        else if(now>=expiry)permitted=s.provider.sparePreviewConnection();
+                        if(permitted && ticket==generation){
+                            requested=true;bitmap=source.frame(key,()->generation==ticket);
+                            if(bitmap!=null && generation==ticket)save(dir,key,bitmap);
+                        }
+                    }
+                }
+            }catch(IOException|RuntimeException ignored){}
+            Bitmap image=bitmap;boolean allow=permitted,network=requested;
+            ui.post(()->{
+                if(!interactive)busy=false;
+                if(closed||generation!=ticket)return;
+                if(network||image==null){checked=now+60;spare=allow;}
+                if(image!=null)remember(key,image);
+                if(callback!=null)callback.ready(image,allow);
+                else{
+                    if(image==null){retryAfter=now+(allow?30:60);if(network)completed.add(key);}
+                    schedule(network?12000:500);
+                }
             });
         });
     }
-    private void clean(long base){
-        File[] folders=root.listFiles();if(folders==null)return;
-        for(File d:folders){File[] files=d.listFiles();if(files==null)continue;for(File f:files){
-            String name=f.getName();if(!name.endsWith(".jpg"))continue;
-            try{if(Long.parseLong(name.substring(0,name.length()-4))<base-7200)f.delete();}catch(NumberFormatException ignored){}
-        }if(!d.equals(directory))d.delete();}
+    void store(long seconds,Bitmap image){
+        if(directory==null||closed)return;
+        long key=slot(seconds);File dir=directory;remember(key,image);io.execute(()->save(dir,key,image));
     }
-    private Bitmap extract(Bundle opt,long slot){
-        MediaMetadataRetriever r=new MediaMetadataRetriever();
+    private void remember(long key,Bitmap image){frames.put(key,image);completed.add(key);}
+    private void save(File dir,long key,Bitmap image){
         try{
-            Map<String,String> headers=new HashMap<>();Bundle h=opt.getBundle("headers");if(h!=null)for(String k:h.keySet())headers.put(k,h.getString(k));
-            r.setDataSource(opt.getString("url"),headers);long pos=Math.max(0,slot-opt.getLong("origin"))*1000000L;
-            if(Build.VERSION.SDK_INT>=27)return r.getScaledFrameAtTime(pos,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,224,126);
-            Bitmap full=r.getFrameAtTime(pos,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);if(full==null)return null;
-            Bitmap small=Bitmap.createScaledBitmap(full,224,126,true);if(full!=small)full.recycle();return small;
-        }catch(Exception e){return null;}finally{try{r.release();}catch(Exception ignored){}}
+            dir.mkdirs();File tmp=File.createTempFile("frame-",".tmp",dir);
+            try{try(OutputStream out=new FileOutputStream(tmp)){if(!image.compress(Bitmap.CompressFormat.JPEG,72,out))return;}
+                android.system.Os.rename(tmp.getPath(),new File(dir,key+".jpg").getPath());
+            }finally{tmp.delete();}
+            if(key%300==0)clean(System.currentTimeMillis()/1000);
+        }catch(Exception ignored){}
+    }
+    private void clean(long now){
+        File[] dirs=root.listFiles();if(dirs==null)return;
+        for(File d:dirs){
+            File[] files=d.listFiles();if(files==null)continue;
+            for(File f:files){String n=f.getName();if(n.endsWith(".jpg"))try{
+                if(Long.parseLong(n.substring(0,n.length()-4))<now-7200)f.delete();
+            }catch(NumberFormatException ignored){}}
+            d.delete();
+        }
     }
 }
