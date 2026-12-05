@@ -130,7 +130,7 @@ public final class PlaybackProbe extends Instrumentation {
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
         ArrayList<Channels.Channel> channels=new ArrayList<>();
         for(String name:new String[]{"One","Two"}){
-            Catalog.Item item=new Catalog.Item();item.name=name;item.days=1;item.mode="shift";item.url=origin+"channel.m3u8";
+            Catalog.Item item=new Catalog.Item();item.name=name;item.days=1;item.mode="shift";item.url=origin+"rolling.m3u8";
             channels.add(new Channels.Channel(new Channels.Identity(item),item));
         }
         LiveSession session=new LiveSession(new Provider(getTargetContext(),source),channels,"quality-test");
@@ -150,13 +150,19 @@ public final class PlaybackProbe extends Instrumentation {
         sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
         until(()->player()==initial && initial.time()>pausedAt+400,"Resume replaced live stream or stalled");
         moving();assertTrack(out,"resumedLive");
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+        until(initial::holdsPause,"Second pause failed");
+        SystemClock.sleep(21000);
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+        Field live=WatchActivity.class.getDeclaredField("live");live.setAccessible(true);
+        until(()->player()!=initial && !live.getBoolean(screen),"Expired pause did not reopen catch-up");
+        moving();assertTrack(out,"expiredPause");
         long now=System.currentTimeMillis()/1000;
         Method window=WatchActivity.class.getDeclaredMethod("openWindow",long.class,long.class);window.setAccessible(true);
         if(!onUi(()->(Boolean)window.invoke(screen,now-120,now)))throw new AssertionError("Archive unavailable");
         moving();assertTrack(out,"catchup");
         onUi(()->{screen.onBackPressed();return null;});
         // Back first dismisses the channel strip when it is visible.
-        Field live=WatchActivity.class.getDeclaredField("live");live.setAccessible(true);
         if(!onUi(()->live.getBoolean(screen)))onUi(()->{screen.onBackPressed();return null;});
         until(()->live.getBoolean(screen),"Could not return to live");
         moving();assertTrack(out,"returnedLive");
