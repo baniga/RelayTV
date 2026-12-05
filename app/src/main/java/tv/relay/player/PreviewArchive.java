@@ -10,8 +10,9 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.effect.Presentation;
 import androidx.media3.exoplayer.SeekParameters;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.inspector.frame.FrameExtractor;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -87,38 +88,56 @@ final class PreviewArchive {
                 try(OutputStream out=new FileOutputStream(f)){read(spec,current,out,3*1024*1024);}
                 if(!current.valid())return null;
                 long us=target-seg.relativeStartTimeUs;
+                Bitmap platform=null;
                 MediaMetadataRetriever r=new MediaMetadataRetriever();
                 try(FileInputStream in=new FileInputStream(f)){
                     r.setDataSource(in.getFD());
-                    Bitmap image=scaled(r,us);
-                    if(image!=null)return image;
+                    platform=scaled(r,us);
+                    if(platform!=null && varied(platform))return platform;
                 }catch(RuntimeException unsupported){
                     // Some TV firmware cannot read standalone MPEG-TS segments.
                 }finally{r.release();}
-                return current.valid()?decodeSegment(f,us/1000,current):null;
+                if(!current.valid())return null;
+                Bitmap fallback=decodeSegment(f,seg.durationUs,us/1000,current);
+                return fallback!=null?fallback:platform;
             }finally{f.delete();}
         }
         return null;
     }
-    private Bitmap decodeSegment(File file,long ms,Current current)throws IOException{
+    private static boolean varied(Bitmap image){
+        int w=image.getWidth(),h=image.getHeight(),first=image.getPixel(0,0);
+        for(int y=1;y<h;y+=Math.max(1,h/8))
+            for(int x=1;x<w;x+=Math.max(1,w/8))
+                if(image.getPixel(x,y)!=first)return true;
+        return false;
+    }
+    private Bitmap decodeSegment(File file,long durationUs,long ms,Current current)throws IOException{
         int flags=DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS|DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES;
-        DefaultMediaSourceFactory media=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context),
-                new DefaultExtractorsFactory().setTsExtractorFlags(flags));
-        try(FrameExtractor extractor=new FrameExtractor.Builder(context,MediaItem.fromUri(Uri.fromFile(file)))
-                .setMediaSourceFactory(media).setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                .setEffects(Collections.singletonList(Presentation.createForHeight(126))).build()){
-            ListenableFuture<FrameExtractor.Frame> result=extractor.getFrame(ms);
-            long until=android.os.SystemClock.elapsedRealtime()+3500;
-            try{
-                while(current.valid() && android.os.SystemClock.elapsedRealtime()<until){
-                    try{return result.get(100,TimeUnit.MILLISECONDS).bitmap;}
-                    catch(TimeoutException pending){/* Recheck cancellation between waits. */}
-                }
-                return null;
-            }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new InterruptedIOException();}
-            catch(ExecutionException unsupported){return null;}
-            finally{result.cancel(false);}
-        }
+        HlsMediaSource.Factory media=new HlsMediaSource.Factory(new DefaultDataSource.Factory(context))
+                .setExtractorFactory(new DefaultHlsExtractorFactory(flags,true));
+        File list=File.createTempFile("seek-frame-",".m3u8",context.getCacheDir());
+        try{
+            try(Writer writer=new OutputStreamWriter(new FileOutputStream(list),"UTF-8")){
+                writer.write("#EXTM3U\n#EXT-X-TARGETDURATION:"+((durationUs+999999)/1000000)+
+                        "\n#EXTINF:"+(durationUs/1000000d)+",\n"+file.getName()+"\n#EXT-X-ENDLIST\n");
+            }
+            try(FrameExtractor extractor=new FrameExtractor.Builder(context,MediaItem.fromUri(Uri.fromFile(list)))
+                    .setMediaSourceFactory(media).setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    .setMediaCodecSelector(MediaCodecSelector.DEFAULT)
+                    .setEffects(Collections.singletonList(Presentation.createForHeight(126))).build()){
+                ListenableFuture<FrameExtractor.Frame> result=extractor.getFrame(ms);
+                long until=android.os.SystemClock.elapsedRealtime()+5000;
+                try{
+                    while(current.valid() && android.os.SystemClock.elapsedRealtime()<until){
+                        try{return result.get(100,TimeUnit.MILLISECONDS).bitmap;}
+                        catch(TimeoutException pending){/* Recheck cancellation between waits. */}
+                    }
+                    return null;
+                }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+                catch(ExecutionException unsupported){return null;}
+                finally{result.cancel(false);}
+            }
+        }finally{list.delete();}
     }
     private Bitmap scaled(MediaMetadataRetriever r,long us){
         if(Build.VERSION.SDK_INT>=27)return r.getScaledFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,224,126);

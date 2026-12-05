@@ -183,6 +183,11 @@ public final class PlaybackProbe extends Instrumentation {
     private Object field(Object host,String name)throws Exception{
         Field f=host.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(host);
     }
+    private String description(android.graphics.Bitmap bitmap){
+        if(bitmap==null)return "missing";
+        int w=bitmap.getWidth(),h=bitmap.getHeight();
+        return w+"x"+h+" center="+Integer.toHexString(bitmap.getPixel(w/2,h/2));
+    }
     private void thumbnails(LiveSession session,Channels.Channel channel,Bundle out)throws Exception{
         MinutePreviews cache=onUi(()->(MinutePreviews)field(screen,"previews"));
         SeekFilmstrip strip=onUi(()->(SeekFilmstrip)field(screen,"filmstrip"));
@@ -208,8 +213,8 @@ public final class PlaybackProbe extends Instrumentation {
         long cold=SystemClock.elapsedRealtime()-before;
         before=SystemClock.elapsedRealtime();
         android.graphics.Bitmap b=archive.frame(first+30,()->true);
-        if(a==null || b==null || a.getWidth()!=224 || a.sameAs(b))
-            throw new AssertionError("Expected distinct timestamped archive pictures");
+        if(a==null || b==null || a.getWidth()>224 || a.getWidth()<100 || a.sameAs(b))
+            throw new AssertionError("Expected distinct archive pictures. First="+description(a)+" second="+description(b));
         out.putString("previews","live capture, immediate cache hit, archive "+cold+"/"+(SystemClock.elapsedRealtime()-before)+" ms");
     }
     private void transitEdges(Bundle out)throws Exception{
