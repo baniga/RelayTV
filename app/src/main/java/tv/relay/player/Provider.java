@@ -316,15 +316,7 @@ final class Provider {
                         // has_archive describes this donor's recording, not its scheduling data.
                         Program entry=new Program(title,start,end,r.optString("start",""));
                         entry.summary=decodeTitle(r.optString("description",""));entry.episode=decodeTitle(r.optString("sub_title",""));
-                        for(String key:new String[]{"genre","category","categories"}){
-                            Object v=r.opt(key);
-                            if(v instanceof String || v instanceof JSONArray){
-                                List<String> labels=new ArrayList<>(entry.categories);
-                                if(v instanceof String)ReplayGenres.add(labels,(String)v);
-                                else {JSONArray list=(JSONArray)v;for(int j=0;j<list.length();j++)if(list.opt(j) instanceof String)ReplayGenres.add(labels,list.optString(j));}
-                                entry.categories=labels;
-                            }
-                        }
+                        entry.categories=ReplayGenres.fromListing(r);
                         entry.art=r.optString("image",r.optString("cover",""));entry.donor=feed.id;observeArchiveClock(feed,entry,utc);addProgram(merged,entry);
                     }
                     if(update!=null&&merged.size()>before)update.accept(new ArrayList<>(merged.values()));

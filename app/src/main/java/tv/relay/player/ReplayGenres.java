@@ -2,6 +2,8 @@ package tv.relay.player;
 
 import java.util.*;
 import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import static tv.relay.player.Catalog.Program;
 
 /** XMLTV and native guide labels take precedence over local, offline hints. */
@@ -28,6 +30,18 @@ final class ReplayGenres {
     private static void group(String label,String synonyms){
         aliases.put(Channels.key(label),label);
         for(String word:synonyms.split("\\|"))aliases.put(Channels.key(word),label);
+    }
+    static List<String> fromListing(JSONObject row){
+        List<String> labels=new ArrayList<>();
+        for(String key:new String[]{"genre","category","categories"}){
+            Object value=row.opt(key);
+            if(value instanceof String)add(labels,(String)value);
+            else if(value instanceof JSONArray){
+                JSONArray items=(JSONArray)value;
+                for(int i=0;i<items.length();i++)if(items.opt(i) instanceof String)add(labels,items.optString(i));
+            }
+        }
+        return labels.isEmpty()?Collections.emptyList():labels;
     }
     static void add(List<String> labels,String raw){
         for(String part:raw.split("[,;|/\\n]")){
