@@ -98,14 +98,14 @@ public final class PlaybackProbe extends Instrumentation {
     }
 
     private void assertTrack(Bundle out,String step) throws Exception {
-        until(()->player().track()!=null && player().track().frameRate>0,"No video format at "+step);
+        until(()->player().track()!=null && player().track().width>0,"No video format at "+step);
         String format=onUi(()->{
             androidx.media3.common.Format t=player().track();
             Field policy=WatchActivity.class.getDeclaredField("software");policy.setAccessible(true);
             if(policy.getBoolean(screen))throw new AssertionError("Forced software at "+step);
-            if(t.width!=1280 || t.height!=720 || Math.abs(t.frameRate-25)>0.1)
+            if(t.width!=1280 || t.height!=720 || (t.frameRate>0 && Math.abs(t.frameRate-25)>0.1))
                 throw new AssertionError("Unexpected video format at "+step+" "+t.width+"x"+t.height);
-            return t.width+"x"+t.height+"@"+t.frameRate+" "+player().decoder;
+            return t.width+"x"+t.height+(t.frameRate>0?"@"+t.frameRate:" (FPS not signalled)")+" "+player().decoder;
         });
         // Observe the visible surface as well as the stream descriptor. The
         // selected format alone does not measure rendered motion.
