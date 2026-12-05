@@ -71,7 +71,7 @@ public final class DiscoveryActivity extends Activity {
         super.onCreate(state); getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         hebrew=new HebrewText(this);keys=new DiscoveryKeys(this);open=new OpenCatalog(this);
         shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(BG);
-        shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);shell.setPadding(dp(30),dp(17),dp(30),dp(14));setContentView(shell);
+        shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);shell.setPadding(dp(30),dp(17),dp(30),dp(14));tv.relay.player.Navigation.install(this,shell);
         home();
         if(getIntent().hasExtra("homeShow")){
             homeShow(getIntent());

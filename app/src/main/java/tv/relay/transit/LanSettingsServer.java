@@ -16,7 +16,7 @@ final class LanSettingsServer implements Closeable {
         boolean allowPeer(InetAddress peer);
     }
     private final ServerSocket server;
-    private final Inet4Address local;
+    private final InetAddress local;
     private final int prefix;
     private final String origin, secret;
     private final byte[] page;
@@ -26,23 +26,44 @@ final class LanSettingsServer implements Closeable {
     private final Semaphore slots=new Semaphore(3);
     volatile boolean closed;
 
-    LanSettingsServer(Inet4Address local,int prefix,byte[] page,Handler handler)throws IOException {
-        if(!isPrivate(local)||prefix<8||prefix>32)throw new IOException("LAN");
+    LanSettingsServer(InetAddress local,int prefix,byte[] page,Handler handler)throws IOException {
+        if(!usable(local,prefix))throw new IOException("LAN");
         this.local=local;this.prefix=prefix;this.page=page;this.handler=handler;
         server=new ServerSocket();
         try {server.bind(new InetSocketAddress(local,0),4);}
         catch(IOException e){server.close();throw e;}
-        origin="http://"+local.getHostAddress()+":"+server.getLocalPort();
+        origin="http://"+urlHost(local)+":"+server.getLocalPort();
         byte[] random=new byte[24];new SecureRandom().nextBytes(random);
         StringBuilder hex=new StringBuilder();for(byte b:random)hex.append(String.format(Locale.ROOT,"%02x",b&255));
         secret=hex.toString();
     }
-    static boolean isPrivate(InetAddress ip){return ip instanceof Inet4Address && ip.isSiteLocalAddress();}
+    static boolean usable(InetAddress ip,int bits){
+        if(ip instanceof Inet4Address)return ip.isSiteLocalAddress()&&bits>=8&&bits<=32;
+        return ip instanceof Inet6Address&&(ip.getAddress()[0]&0xfe)==0xfc&&bits>=7&&bits<=128;
+    }
     static boolean sameSubnet(InetAddress a, InetAddress b,int bits){
-        if(!isPrivate(a)||!isPrivate(b)||bits<8||bits>32)return false;
+        if(!usable(a,bits)||!usable(b,bits))return false;
         byte[] x=a.getAddress(),y=b.getAddress();
-        for(int i=0;i<4;i++){int n=Math.min(8,Math.max(0,bits-8*i));if((((x[i]^y[i])&255)&(0xff<<(8-n)))!=0)return false;}
+        if(x.length!=y.length)return false;
+        for(int i=0;i<bits;i++)if(((x[i/8]^y[i/8])&(128>>(i%8)))!=0)return false;
         return true;
+    }
+    // Browsers serialize IPv6 origins with the longest run of zero words compressed.
+    static String urlHost(InetAddress ip){
+        if(ip instanceof Inet4Address)return ip.getHostAddress();
+        byte[] raw=ip.getAddress();int[] words=new int[8];int best=-1,length=1,run=0;
+        for(int i=0;i<8;i++){
+            words[i]=((raw[2*i]&255)<<8)|(raw[2*i+1]&255);
+            run=words[i]==0?run+1:0;
+            if(run>length){best=i-run+1;length=run;}
+        }
+        StringBuilder out=new StringBuilder("[");
+        for(int i=0;i<8;i++){
+            if(i==best){out.append("::");i+=length-1;continue;}
+            if(i>0&&out.charAt(out.length()-1)!=':')out.append(':');
+            out.append(Integer.toHexString(words[i]));
+        }
+        return out.append(']').toString();
     }
     String link(){return origin+"/#"+secret;}
     void start(){

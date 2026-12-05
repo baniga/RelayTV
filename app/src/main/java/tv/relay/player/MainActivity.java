@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     private MediaGrid mediaGrid;
     private final ChannelLogos covers=new ChannelLogos();
     private HebrewText hebrew;
-    private ListView list;private LinearLayout area,rail;private TextView title,description;
+    private ListView list;private LinearLayout area;private TextView title,description;
     private CharSequence[] importModes={"קישור M3U או JSON","חשבון Xtream Codes","קובץ M3U או JSON","קישור M3U בלבד"};
     private static final class Row {
         final String text,detail;final Runnable action;Runnable more;
@@ -49,11 +49,13 @@ public final class MainActivity extends Activity {
         selected=getPreferences(0).getInt("selected",0);if(selected<0||selected>=sources.size())selected=0;
         if(!sources.isEmpty())provider=new Provider(this,sources.get(selected));
         hebrew=new HebrewText(this);layout();home();
+        navigate(getIntent().getStringExtra(Navigation.ROUTE));
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
+        if (intent.hasExtra(Navigation.ROUTE)) navigate(intent.getStringExtra(Navigation.ROUTE));
+        else if (intent.hasCategory(Intent.CATEGORY_HOME)) home();
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private TextView label(String t,float size,int color){
@@ -72,7 +74,7 @@ public final class MainActivity extends Activity {
     }
     private void layout(){
         LinearLayout shell=new LinearLayout(this);shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);shell.setBackgroundColor(BG);
-        shell.setPadding(dp(32),dp(22),dp(32),dp(22));setContentView(shell);
+        shell.setPadding(dp(32),dp(22),dp(32),dp(22));Navigation.install(this,shell);
         area=new LinearLayout(this);area.setOrientation(1);area.setPadding(0,0,dp(22),0);
         shell.addView(area,new LinearLayout.LayoutParams(0,-1,1));
         title=label("",30,TEXT);bold(title);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);area.addView(title);
@@ -86,28 +88,26 @@ public final class MainActivity extends Activity {
             Runnable more=current().rows.get(pos).more;if(more==null)return false;more.run();return true;
         });
         list.setOnFocusChangeListener((v,f)->list.invalidateViews());
-        rail=new LinearLayout(this);rail.setOrientation(1);rail.setPadding(dp(6),dp(12),0,dp(8));
-        shell.addView(rail,0,new LinearLayout.LayoutParams(dp(160),-1));
-        TextView brand=label("Relay TV",21,MINT);brand.setSingleLine(true);bold(brand);brand.setGravity(Gravity.CENTER);rail.addView(brand);
-        View gap=new View(this);rail.addView(gap,new LinearLayout.LayoutParams(1,dp(18)));
-        nav("בית",R.drawable.nav_home,this::home);
-        for(String kind:new String[]{LIVE,MOVIES,SERIES})nav(kind,LIVE.equals(kind)?R.drawable.nav_live:MOVIES.equals(kind)?R.drawable.nav_movies:R.drawable.nav_series,()->section(kind));
-        nav("גילוי",R.drawable.nav_discover,this::discovery);
-        nav("מקורות",R.drawable.nav_sources,this::sourcePage);
         seriesHome=new SeriesHome(this,item->startActivity(new Intent(this,DiscoveryActivity.class)
                 .putExtra("homeShow",item.data.toString()).putExtra("airdate",item.date)
                 .putExtra("season",item.season).putExtra("episode",item.episode)));
         area.addView(seriesHome,new LinearLayout.LayoutParams(-1,-1));
     }
-    private void nav(String t,int icon,Runnable action){
-        TextView v=label(t,15,TEXT);v.setSingleLine(true);v.setPadding(dp(5),0,dp(8),0);
-        v.setCompoundDrawablesWithIntrinsicBounds(0,0,icon,0);v.setCompoundDrawablePadding(dp(8));
-        v.setFocusable(true);v.setClickable(true);v.setBackground(focus(false));
-        v.setOnFocusChangeListener((w,f)->{
-            v.setTextColor(f?BG:TEXT);v.getCompoundDrawables()[2].setTint(f?BG:MUTED);
-            v.animate().translationX(f?-dp(2):0).setDuration(140).start();
-        });
-        v.setOnClickListener(w->action.run());rail.addView(v,new LinearLayout.LayoutParams(-1,dp(39)));
+    void navigate(String route){
+        if(route==null)return;
+        switch(route){
+            case Navigation.HOME: home();break;
+            case Navigation.DISCOVER: discovery();break;
+            case Navigation.SETTINGS: settingsPage();break;
+            case LIVE: case MOVIES: case SERIES: section(route);break;
+        }
+    }
+    private void settingsPage(){
+        cancel();
+        if(!stack.isEmpty()&&Navigation.SETTINGS.equals(current().title))return;
+        List<Row> entries=new ArrayList<>();
+        tv.relay.transit.AppSettings.entries(this,(label,action)->entries.add(row(label,"",action)),this::sourcePage);
+        push(Navigation.SETTINGS,"",entries);
     }
     private void save(){
         try{
@@ -133,11 +133,10 @@ public final class MainActivity extends Activity {
         if(page.media!=null){drawMedia(page);return;}
         boolean landing=page.title.equals("בית");View custom=landing?seriesHome:page.browser!=null?page.browser:page.shelf;boolean catalog=custom!=null;
         for(int i=0;i<area.getChildCount();i++){View v=area.getChildAt(i);v.setVisibility(catalog?(v==custom?View.VISIBLE:View.GONE):(v==seriesHome||v instanceof ChannelBrowser||v instanceof ReplayShelf?View.GONE:View.VISIBLE));}
-        rail.setVisibility(catalog&&!landing?View.GONE:View.VISIBLE);
-        rail.getLayoutParams().width=dp(landing?125:160);rail.requestLayout();area.setPadding(0,0,catalog?0:dp(22),0);
+        area.setPadding(0,0,catalog?0:dp(12),0);
         if(landing){seriesHome.refresh();seriesHome.requestFocus();return;}
         if(catalog){if(page.browser!=null)page.browser.restoreFocus(page.pos);return;}
-        title.setText(page.title);description.setText(page.info);
+        title.setText(page.title);description.setText(page.info);description.setVisibility(page.info.isEmpty()?View.GONE:View.VISIBLE);
         list.setAdapter(new BaseAdapter(){
             public int getCount(){return page.rows.size();}public Row getItem(int i){return page.rows.get(i);}public long getItemId(int i){return i;}
             public View getView(int i,View old,ViewGroup parent){
@@ -324,7 +323,7 @@ public final class MainActivity extends Activity {
     }
     private void drawMedia(Page p){
         for(int i=0;i<area.getChildCount();i++)area.getChildAt(i).setVisibility(View.GONE);
-        rail.setVisibility(View.GONE);area.setPadding(0,0,0,0);
+        area.setPadding(0,0,0,0);
         collection=new LinearLayout(this);collection.setOrientation(1);collection.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         area.addView(collection,new LinearLayout.LayoutParams(-1,-1));
         LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);collection.addView(bar);

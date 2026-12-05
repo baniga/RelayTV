@@ -7,21 +7,17 @@ import android.widget.*;
 import java.util.*;
 import java.io.*;
 
-final class AppSettings {
-    static void open(Activity a){
-        String[] items={"עדיפות במדריך השידורים","תחבורה קרובה","מקורות ופלייליסטים","חיבורי קטלוג ו־Telegram","תנאי שימוש ופרטיות","מסך הבית של הטלוויזיה","עדכון גרסה","הגדרות מהטלפון · QR"};
-        new AlertDialog.Builder(a).setTitle("הגדרות").setItems(items,(d,i)->{
-            switch(i){
-                case 0:tv.relay.player.PriorityGuide.settings(a);break;
-                case 1:a.startActivity(new Intent(a,TransitSettings.class));break;
-                case 2:invoke(a,"sourcePage");break;
-                case 3:a.startActivity(new Intent().setClassName(a,"tv.relay.player.DiscoveryActivity").putExtra("connectionSettings",true));break;
-                case 4:legal(a,false);break;
-                case 5:TvHome.open(a);break;
-                case 6:a.startActivity(new Intent(a,UpdateActivity.class));break;
-                case 7:PhoneSettings.open(a);break;
-            }
-        }).setNegativeButton("חזרה",null).show();
+public final class AppSettings {
+    public interface Entries { void add(String label,Runnable action); }
+    public static void entries(Activity a,Entries list,Runnable sources){
+        list.add("הגדרות מהטלפון · QR",()->PhoneSettings.open(a));
+        list.add("מקורות ופלייליסטים",sources);
+        list.add("עדיפות במדריך השידורים",()->tv.relay.player.PriorityGuide.settings(a));
+        list.add("תחבורה קרובה",()->a.startActivity(new Intent(a,TransitSettings.class)));
+        list.add("חיבורי קטלוג ו־Telegram",()->a.startActivity(new Intent().setClassName(a,"tv.relay.player.DiscoveryActivity").putExtra("connectionSettings",true)));
+        list.add("מסך הבית של הטלוויזיה",()->TvHome.open(a));
+        list.add("עדכון גרסה",()->a.startActivity(new Intent(a,UpdateActivity.class)));
+        list.add("תנאי שימוש ופרטיות",()->legal(a,false));
     }
     static void invoke(Activity a,String method){
         try{java.lang.reflect.Method m=a.getClass().getDeclaredMethod(method);m.setAccessible(true);m.invoke(a);}

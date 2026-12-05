@@ -40,7 +40,7 @@ public final class TransitSettings extends Activity {
         t.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},new int[]{PAPER,INK}));
         t.setOnClickListener(v->go.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);dest.addView(t,lp);return t;
     }
-    LinearLayout base(){LinearLayout l=col();l.setBackgroundColor(PAPER);l.setPadding(dp(28),dp(13),dp(28),dp(13));setContentView(l);return l;}
+    LinearLayout base(){LinearLayout l=col();l.setBackgroundColor(PAPER);l.setPadding(dp(28),dp(13),dp(28),dp(13));tv.relay.player.Navigation.install(this,l);return l;}
     void home(String focus){
         page=0;version++;placeTicket++;locate.cancel();LinearLayout root=base();root.addView(txt("תחבורה בקרבת מקום",25,INK));
         LinearLayout shell=new LinearLayout(this);shell.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.addView(shell,new LinearLayout.LayoutParams(-1,0,1));

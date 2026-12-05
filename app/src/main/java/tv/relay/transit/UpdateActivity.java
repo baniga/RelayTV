@@ -37,7 +37,7 @@ public final class UpdateActivity extends Activity {
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);
         panel.addView(bar,new LinearLayout.LayoutParams(18*pad,pad/2));bar.setVisibility(View.GONE);
         action=new Button(this);panel.addView(action);
-        Button back=new Button(this);back.setText("חזרה");back.setOnClickListener(v->finish());panel.addView(back);setContentView(panel);
+        Button back=new Button(this);back.setText("חזרה");back.setOnClickListener(v->finish());panel.addView(back);tv.relay.player.Navigation.install(this,panel);
         if(saved!=null) {
             String name=saved.getString("apk"),version=saved.getString("version");
             if(name!=null&&version!=null&&name.matches("relay-[0-9a-f-]{36}\\.apk")) {

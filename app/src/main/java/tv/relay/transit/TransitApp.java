@@ -20,22 +20,8 @@ public final class TransitApp extends Application implements Application.Activit
         }
         if(name.equals("tv.relay.player.MainActivity"))a.getWindow().getDecorView().post(()->{
             if(a.isFinishing()||a.isDestroyed())return;tv.relay.player.PriorityGuide.home(a);
-            ViewGroup root=a.findViewById(android.R.id.content);TextView brand=findBrand(root);
-            if(brand==null)return;LinearLayout rail=(LinearLayout)brand.getParent();
-            for(int i=0;i<rail.getChildCount();i++){
-                View v=rail.getChildAt(i);if(!(v instanceof TextView))continue;
-                TextView item=(TextView)v;if(!"מקורות".contentEquals(item.getText()))continue;
-                item.setText("הגדרות");item.setContentDescription("הגדרות");item.setOnClickListener(clicked->AppSettings.open(a));break;
-            }
             if(a.getPackageName().endsWith(".community")&&a.getSharedPreferences("release-terms",0).getInt("version",0)<1)AppSettings.legal(a,true);
         });
-    }
-    private TextView findBrand(View v){
-        if(v instanceof TextView&&((TextView)v).getText().toString().startsWith("Relay TV")&&v.getParent() instanceof LinearLayout){
-            LinearLayout p=(LinearLayout)v.getParent();for(int i=0;i<p.getChildCount();i++){View x=p.getChildAt(i);if(x instanceof TextView&&"מקורות".contentEquals(((TextView)x).getText()))return (TextView)v;}
-        }
-        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){TextView t=findBrand(g.getChildAt(i));if(t!=null)return t;}}
-        return null;
     }
     public void onActivityPaused(Activity a){tv.relay.player.ChannelDrawer d=drawers.remove(a);if(d!=null)d.detach();TransitWatch w=watches.remove(a);if(w!=null)w.close();}
     public void onActivityDestroyed(Activity a){onActivityPaused(a);}

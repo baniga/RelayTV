@@ -28,7 +28,13 @@ final class PhoneSettings implements LanSettingsServer.Handler, Application.Acti
     private AlertDialog dialog;
     private LanSettingsServer server;
     private Network bound;
-    private LinkAddress address;
+    private InetAddress address;
+    private int prefix;
+    private static final class Endpoint {
+        final InetAddress ip;
+        final int bits;
+        Endpoint(InetAddress ip,int bits){this.ip=ip;this.bits=bits;}
+    }
     private volatile boolean closed;
     private PhoneSettings(Activity a){
         host=a;network=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);catalog=new PhoneCatalog(a);
@@ -36,22 +42,57 @@ final class PhoneSettings implements LanSettingsServer.Handler, Application.Acti
     static void open(Activity a){new PhoneSettings(a).show();}
     private LinkProperties lan(Network n){
         if(n==null)return null;
+        LinkProperties props=network.getLinkProperties(n);
+        if(props==null)return null;
         NetworkCapabilities caps=network.getNetworkCapabilities(n);
-        if(caps==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                ||!(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))return null;
-        return network.getLinkProperties(n);
+        if(caps!=null){
+            if(caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return null;
+            if(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))return props;
+        }
+        // Some TV firmware publishes the wired link without its transport flag.
+        String iface=props.getInterfaceName();
+        return iface!=null&&iface.matches("(eth|wlan|enp|enx|br-lan)[a-zA-Z0-9._-]*")?props:null;
+    }
+    private boolean selectAddress(){
+        Set<Network> networks=new LinkedHashSet<>();
+        networks.add(network.getActiveNetwork());
+        Collections.addAll(networks,network.getAllNetworks());
+        for(Network n:networks){
+            LinkProperties props=lan(n);
+            if(props==null)continue;
+            for(Endpoint ip:addresses(props)){
+                if(LanSettingsServer.usable(ip.ip,ip.bits)){
+                    bound=n;address=ip.ip;prefix=ip.bits;return true;
+                }
+            }
+        }
+        return false;
+    }
+    private List<Endpoint> addresses(LinkProperties props){
+        List<Endpoint> result=new ArrayList<>();
+        for(LinkAddress ip:props.getLinkAddresses())result.add(new Endpoint(ip.getAddress(),ip.getPrefixLength()));
+        if(props.getInterfaceName()==null)return result;
+        try{
+            NetworkInterface nic=NetworkInterface.getByName(props.getInterfaceName());
+            if(nic!=null&&nic.isUp())for(InterfaceAddress ip:nic.getInterfaceAddresses()){
+                if(LanSettingsServer.usable(ip.getAddress(),ip.getNetworkPrefixLength()))
+                    result.add(new Endpoint(ip.getAddress(),ip.getNetworkPrefixLength()));
+            }
+        }catch(SocketException|SecurityException ignored){}
+        return result;
     }
     public boolean stillOnLan(){
         if(closed||SystemClock.elapsedRealtime()>=expires)return false;
         try{
-            if(bound==null||!bound.equals(network.getActiveNetwork()))return false;
             LinkProperties props=lan(bound);
-            return props!=null&&props.getLinkAddresses().contains(address);
-        }catch(RuntimeException e){return false;}
+            if(props!=null)for(Endpoint ip:addresses(props))
+                if(ip.ip.equals(address)&&ip.bits==prefix)return true;
+        }catch(RuntimeException ignored){}
+        return false;
     }
     public boolean allowPeer(InetAddress peer){
         LinkProperties props=lan(bound);if(props==null)return false;
-        for(RouteInfo route:props.getRoutes())if(route.isDefaultRoute() && peer.equals(route.getGateway()))return false;
+        for(RouteInfo route:props.getRoutes())if(peer.equals(route.getGateway()))return false;
         return true;
     }
     private void show(){
@@ -59,19 +100,19 @@ final class PhoneSettings implements LanSettingsServer.Handler, Application.Acti
         ImageView image=new ImageView(host);int side=Math.min(host.getResources().getDisplayMetrics().heightPixels/2,360);
         image.setContentDescription("קוד QR להגדרות");box.addView(image,new LinearLayout.LayoutParams(side,side));
         TextView message=new TextView(host);message.setGravity(Gravity.CENTER);message.setText("מאתר את הרשת הביתית…");box.addView(message);
-        dialog=new AlertDialog.Builder(host).setTitle("הגדרות מהטלפון").setView(box).setNegativeButton("סיום",null).create();
-        dialog.setOnDismissListener(d->close());dialog.show();host.getApplication().registerActivityLifecycleCallbacks(this);
+        dialog=new AlertDialog.Builder(host).setTitle("הגדרות מהטלפון").setView(box).setPositiveButton("נסה שוב",null).setNegativeButton("סיום",null).create();
+        dialog.setOnDismissListener(d->close());dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setVisibility(View.GONE);host.getApplication().registerActivityLifecycleCallbacks(this);
         new Thread(()->{
             LanSettingsServer candidate=null;
             try{
-                bound=network.getActiveNetwork();LinkProperties props=lan(bound);
-                if(props!=null)for(LinkAddress ip:props.getLinkAddresses())if(LanSettingsServer.isPrivate(ip.getAddress())){address=ip;break;}
-                if(address==null)throw new IOException();
+                if(!selectAddress()){
+                    showError(image,message,"לא נמצאה כתובת מקומית ברשת ה־Wi-Fi או הכבל של הטלוויזיה. בדוק את פרטי הרשת ונסה שוב.");return;
+                }
                 byte[] html;
                 try(InputStream in=host.getAssets().open("phone-settings.html");ByteArrayOutputStream data=new ByteArrayOutputStream()){
                     byte[] buf=new byte[8192];for(int n;(n=in.read(buf))!=-1;)data.write(buf,0,n);html=data.toByteArray();
                 }
-                candidate=new LanSettingsServer((Inet4Address)address.getAddress(),address.getPrefixLength(),html,this);
+                candidate=new LanSettingsServer(address,prefix,html,this);
                 BitMatrix matrix=new MultiFormatWriter().encode(candidate.link(),BarcodeFormat.QR_CODE,384,384);
                 int[] pixels=new int[384*384];for(int y=0;y<384;y++)for(int x=0;x<384;x++)pixels[y*384+x]=matrix.get(x,y)?Color.BLACK:Color.WHITE;
                 Bitmap bitmap=Bitmap.createBitmap(pixels,384,384,Bitmap.Config.ARGB_8888);
@@ -81,9 +122,19 @@ final class PhoneSettings implements LanSettingsServer.Handler, Application.Acti
                     message.setText("סרוק במצלמת הטלפון כשהוא מחובר לאותה רשת. השאר מסך זה פתוח.\nהחיבור מקומי (HTTP). השתמש ברשת מהימנה. הגישה נסגרת אחרי 15 דקות או בסיום.");
                     watchNetwork();
                 });
-            }catch(Exception e){if(candidate!=null)candidate.close();ui.post(()->{if(!closed){image.setVisibility(View.GONE);
-                message.setText("נדרש חיבור Wi-Fi או כבל רשת עם כתובת IPv4 מקומית.");}});}
+            }catch(Exception e){
+                if(candidate!=null)candidate.close();
+                android.util.Log.w("RelayPairing","Local pairing failed: "+e.getClass().getSimpleName());
+                showError(image,message,address==null?"לא ניתן לקרוא את פרטי הרשת של הטלוויזיה.":
+                        "נמצאה רשת מקומית, אך פתיחת החיבור או יצירת הקוד נכשלה. נסה שוב.");
+            }
         },"RelayTV-settings-pairing").start();
+    }
+    private void showError(ImageView image,TextView message,String error){
+        ui.post(()->{if(!closed){image.setVisibility(View.GONE);message.setText(error);
+            android.widget.Button retry=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            retry.setVisibility(View.VISIBLE);retry.setOnClickListener(v->{dialog.dismiss();open(host);});
+        }});
     }
     private void watchNetwork(){if(!stillOnLan()){dialog.dismiss();return;}ui.postDelayed(this::watchNetwork,2500);}
     private <T>T onTv(Callable<T> work)throws Exception{

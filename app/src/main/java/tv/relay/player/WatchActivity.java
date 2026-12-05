@@ -256,7 +256,7 @@ public final class WatchActivity extends Activity {
         if(!active||player==null)return;
         if(!live && ArchiveDvr.resume(options.get(index)))position=0;
         timer.removeCallbacks(stalled);detachListener();failed=false;if(session!=null)strip.error(false);
-        player.setMediaSource(mediaSource(options.get(index),live,index+1<options.size()),live ? C.TIME_UNSET : position);
+
         listener=new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
                 if(listener!=this)return;
@@ -285,8 +285,10 @@ public final class WatchActivity extends Activity {
             }
         };
         PlaybackSources.start(this,player,options,index,session,cursor);
-        player.addListener(listener);player.setPlayWhenReady(autoPlay);player.prepare();
-        if(live) InterlacedLive.observe(this,player,surface,options.get(index));
+        player.setPlayWhenReady(autoPlay);
+        if(live && InterlacedLive.startLive(this,player,surface,options.get(index)))return;
+        player.setMediaSource(mediaSource(options.get(index),live,index+1<options.size()),live ? C.TIME_UNSET : position);
+        player.addListener(listener);player.prepare();
     }
     private androidx.media3.exoplayer.source.MediaSource mediaSource(Bundle option,boolean isLive,boolean fallback){
         Bundle b=option.getBundle("headers");Map<String,String> headers=new HashMap<>();

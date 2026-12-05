@@ -78,28 +78,44 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
     private AudioManager audio;
     private boolean ownsFocus, pending, ended, interrupted;
     private float aspect;
-    private int lastFrames;
+    private int lastFrames,lastAudioBuffers;
 
     private InterlacedLive(WatchActivity host, ExoPlayer platform, PlayerView viewport, Bundle feed) {
         this.host=host; this.platform=platform; this.viewport=viewport; this.feed=feed;
     }
     static void observe(WatchActivity host, ExoPlayer player, PlayerView view, Bundle feed) {
+        if(!compatible(feed))return;
+        attach(host,player,view,feed);
+    }
+    static boolean startLive(WatchActivity host,ExoPlayer player,PlayerView view,Bundle feed){
+        if(!compatible(feed))return false;
+        InterlacedLive session=attach(host,player,view,feed);
+        // IPTV starts on the same software decoder that handles interlaced and non-IDR streams.
+        session.software=true;
+        session.open();
+        return true;
+    }
+    private static boolean compatible(Bundle feed){
         Uri uri=Uri.parse(feed.getString("url",""));
         if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
                 || feed.getBoolean("skipCompatibilityOnce")) {
             feed.remove("skipCompatibilityOnce");
-            return;
+            return false;
         }
         Bundle headers=feed.getBundle("headers");
         if(headers!=null) for(String k:headers.keySet()) {
-            if(!"user-agent".equalsIgnoreCase(k) && !"referer".equalsIgnoreCase(k)) return;
+            if(!"user-agent".equalsIgnoreCase(k) && !"referer".equalsIgnoreCase(k)) return false;
             String value=headers.getString(k);
-            if(value==null || value.contains("\r") || value.contains("\n")) return;
+            if(value==null || value.contains("\r") || value.contains("\n")) return false;
         }
+        return true;
+    }
+    private static InterlacedLive attach(WatchActivity host,ExoPlayer player,PlayerView view,Bundle feed){
         InterlacedLive viewSession=new InterlacedLive(host,player,view,feed);
         screens.put(host,viewSession);
         player.addListener(viewSession);
         player.addAnalyticsListener(viewSession.formats);
+        return viewSession;
     }
     static void close(Activity host) {
         InterlacedLive s=screens.remove(host);
@@ -180,6 +196,13 @@ final class InterlacedLive implements Player.Listener, AudioManager.OnAudioFocus
                     }
                 }
                 boolean freshBytes = lastTrafficAt > 0 && now - lastTrafficAt <= 2500;
+                // A radio service has no video frames. Audio output is progress for that service.
+                if (video.getVideoTracksCount()==0 && stats!=null && stats.playedAbuffers>lastAudioBuffers) {
+                    lastPresentation=now;
+                    if(!feed.getBoolean("firstFrame"))PlaybackSources.rendered(host);
+                    feed.putBoolean("firstFrame",true);
+                }
+                if(stats!=null)lastAudioBuffers=stats.playedAbuffers;
                 if (now - lastPresentation >= (freshBytes && !software ? 7000 : 22000)) {
                     if (freshBytes) retryOrFail(); else fail();
                     return;
