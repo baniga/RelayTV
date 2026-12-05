@@ -32,6 +32,7 @@ final class VlcPlayback implements AudioManager.OnAudioFocusChangeListener {
     private boolean closed, started, wantsPlay, focus, interrupted, error;
     private long requested;
     private int outputs;
+    private boolean pausable, paused;
     VlcPlayback(Context context, VLCVideoLayout layout, TextureView preview, Events events) {
         this.app = context.getApplicationContext();
         this.layout = layout;
@@ -60,7 +61,6 @@ final class VlcPlayback implements AudioManager.OnAudioFocusChangeListener {
             descriptor = fd;
             try {
                 ArrayList<String> args = new ArrayList<>(Arrays.asList("--no-video-title-show", "--stats", "--network-caching=1500"));
-                if (software && ArchiveDvr.shift(feed)) args.add("--vout=android_display,any");
                 Bundle headers = feed.getBundle("headers");
                 String agent = "RelayTV/1.4", referer = null;
                 if (headers != null) for (String key : headers.keySet()) {
@@ -89,7 +89,10 @@ final class VlcPlayback implements AudioManager.OnAudioFocusChangeListener {
                     if (closed) return;
                     switch (ev.type) {
                         case MediaPlayer.Event.Vout: outputs = ev.getVoutCount(); break;
+                        case MediaPlayer.Event.PausableChanged: pausable = ev.getPausable(); break;
+                        case MediaPlayer.Event.Paused: paused = true; break;
                         case MediaPlayer.Event.Playing:
+                            paused = false;
                             started = true;
                             if (!wantsPlay) video.pause();
                             events.playing(); break;
@@ -110,8 +113,11 @@ final class VlcPlayback implements AudioManager.OnAudioFocusChangeListener {
     long time() { return started && video != null ? Math.max(0,video.getTime()) : requested; }
     long duration() { return video == null ? -1 : video.getLength(); }
     void seek(long time) { requested = time; if (video != null) video.setTime(time); }
+    boolean holdsPause() { return paused && !error; }
+    boolean canPause() { return pausable; }
+    IMedia.VideoTrack track() { return video == null ? null : video.getCurrentVideoTrack(); }
     boolean wantsPlay() { return wantsPlay; }
-    void pause() { wantsPlay = false; interrupted = false; if (started && video != null) video.pause(); }
+    void pause() { if (!wantsPlay) return; wantsPlay = false; interrupted = false; if (started && video != null && video.isPlaying()) video.pause(); }
     void play() { wantsPlay = true; if (video != null && acquireFocus()) video.play(); }
     private boolean acquireFocus() {
         if (!focus) focus = audio.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)

@@ -96,6 +96,57 @@ public final class PlaybackProbe extends Instrumentation {
         until(()->player().time()>before+450,"Resume failed");
     }
 
+    private void assertTrack(Bundle out,String step) throws Exception {
+        until(()->player().track()!=null && player().track().frameRateDen>0,"No video format at "+step);
+        String format=onUi(()->{
+            org.videolan.libvlc.interfaces.IMedia.VideoTrack t=player().track();
+            Field policy=WatchActivity.class.getDeclaredField("software");policy.setAccessible(true);
+            if(policy.getBoolean(screen))throw new AssertionError("Forced software at "+step);
+            if(t.width!=1280 || t.height!=720 || Math.abs((double)t.frameRateNum/t.frameRateDen-25)>0.1)
+                throw new AssertionError("Unexpected video format at "+step+" "+t.width+"x"+t.height);
+            return t.width+"x"+t.height+"@"+t.frameRateNum+"/"+t.frameRateDen;
+        });
+        out.putString(step,format);
+    }
+    private void transitions(String origin,Bundle out) throws Exception {
+        Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
+        ArrayList<Channels.Channel> channels=new ArrayList<>();
+        for(String name:new String[]{"One","Two"}){
+            Catalog.Item item=new Catalog.Item();item.name=name;item.days=1;item.mode="shift";item.url=origin+"channel.m3u8";
+            channels.add(new Channels.Channel(new Channels.Identity(item),item));
+        }
+        LiveSession session=new LiveSession(new Provider(getTargetContext(),source),channels,"quality-test");
+        for(Channels.Channel c:channels)session.guides.put(c,new LiveSession.Guide(java.util.Collections.emptyList()));
+        LiveSession.current=session;
+        Intent intent=new Intent(getTargetContext(),WatchActivity.class).putExtra("live",true)
+                .putExtra("session",session.token).putParcelableArrayListExtra("options",session.options(channels.get(0),null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        screen=(WatchActivity)startActivitySync(intent);
+        moving();assertTrack(out,"firstLive");
+        VlcPlayback initial=onUi(this::player);
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+        until(initial::holdsPause,"No native pause");
+        long pausedAt=onUi(initial::time);
+        SystemClock.sleep(4500);
+        if(Math.abs(onUi(initial::time)-pausedAt)>200)throw new AssertionError("Pause advanced");
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+        until(()->player()==initial && initial.time()>pausedAt+400,"Resume replaced live stream or stalled");
+        moving();assertTrack(out,"resumedLive");
+        long now=System.currentTimeMillis()/1000;
+        Method window=WatchActivity.class.getDeclaredMethod("openWindow",long.class,long.class);window.setAccessible(true);
+        if(!onUi(()->(Boolean)window.invoke(screen,now-120,now)))throw new AssertionError("Archive unavailable");
+        moving();assertTrack(out,"catchup");
+        onUi(()->{screen.onBackPressed();return null;});
+        // Back first dismisses the channel strip when it is visible.
+        Field live=WatchActivity.class.getDeclaredField("live");live.setAccessible(true);
+        if(!onUi(()->live.getBoolean(screen)))onUi(()->{screen.onBackPressed();return null;});
+        until(()->live.getBoolean(screen),"Could not return to live");
+        moving();assertTrack(out,"returnedLive");
+        Method zap=WatchActivity.class.getDeclaredMethod("zap",int.class);zap.setAccessible(true);
+        onUi(()->{zap.invoke(screen,1);zap.invoke(screen,-1);zap.invoke(screen,1);return null;});
+        moving();assertTrack(out,"afterZap");
+    }
+
     private void fakeTelegram(File input) throws Exception {
         Context context=getTargetContext();
         Constructor<TelegramAccount> ctor=TelegramAccount.class.getDeclaredConstructor(Context.class);
@@ -140,6 +191,7 @@ public final class PlaybackProbe extends Instrumentation {
                     out.putBoolean(route,true);
                 } finally { closeScreen(); }
             }
+            try{transitions(origin,out);}finally{closeScreen();}
             status=-1;
         }catch(Throwable failure){out.putString("failure",failure.toString());android.util.Log.e("RelayPlaybackProbe","Playback test",failure);}
         finish(status,out);
