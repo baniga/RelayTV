@@ -10,6 +10,8 @@ import android.view.SurfaceView;
 import android.view.TextureView;
 import androidx.media3.common.*;
 import androidx.media3.common.util.Util;
+import androidx.media3.common.text.CueGroup;
+import androidx.media3.ui.SubtitleView;
 import androidx.media3.datasource.*;
 import androidx.media3.exoplayer.*;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
@@ -31,6 +33,7 @@ final class ExoPlayback {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final Timeline.Window window=new Timeline.Window();
     private Surface textureSurface;
+    private SubtitleView subtitles;
     ExoPlayer video;
     String decoder="";
     private boolean closed, error, firstFrame, live, rolling;
@@ -38,6 +41,7 @@ final class ExoPlayback {
     ExoPlayback(Context context,SurfaceView screen,TextureView preview,Events events){
         this.context=context.getApplicationContext();this.screen=screen;this.preview=preview;this.events=events;
     }
+    void setSubtitles(SubtitleView view){subtitles=view;}
     void open(Bundle feed,long start,boolean play,boolean software,boolean live){
         this.live=live;rolling=ArchiveDvr.shift(feed);
         try{
@@ -49,7 +53,9 @@ final class ExoPlayback {
                 for(MediaCodecInfo codec:available)if(codec.softwareOnly)selected.add(codec);
                 return selected;
             });
-            video=new ExoPlayer.Builder(context,renderers).build();
+            DefaultLoadControl buffers=new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(preview==null?12000:1500,preview==null?30000:4000,750,1500).build();
+            video=new ExoPlayer.Builder(context,renderers).setLoadControl(buffers).build();
             if(preview==null){
                 video.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
@@ -63,6 +69,7 @@ final class ExoPlayback {
                 @Override public void onVideoDecoderInitialized(EventTime t,String name,long at,long duration){decoder=name;}
             });
             video.addListener(new Player.Listener(){
+                @Override public void onCues(CueGroup cues){if(subtitles!=null)subtitles.setCues(cues.cues);}
                 @Override public void onRenderedFirstFrame(){firstFrame=true;}
                 @Override public void onVideoSizeChanged(VideoSize size){
                     if(screen!=null && size.height>0 && screen.getParent() instanceof androidx.media3.ui.AspectRatioFrameLayout)
@@ -130,6 +137,13 @@ final class ExoPlayback {
         long offset=(live||rolling)&&initialWindow!=C.TIME_UNSET?Math.max(0,windowStart()-initialWindow):0;
         return offset+video.getCurrentPosition();
     }
+    long liveOffsetMs(){
+        if(video==null || !video.isCurrentMediaItemLive())return 0;
+        long offset=video.getCurrentLiveOffset();
+        if(offset==C.TIME_UNSET && video.getDuration()!=C.TIME_UNSET)
+            offset=video.getDuration()-video.getCurrentPosition();
+        return Math.max(0,offset);
+    }
     long duration(){return video==null?-1:video.getDuration();}
     void seek(long ms){if(video!=null)video.seekTo(ms);}
     boolean wantsPlay(){return video!=null && video.getPlayWhenReady();}
@@ -140,6 +154,7 @@ final class ExoPlayback {
     void play(){if(video!=null)video.play();}
     void close(){
         closed=true;ui.removeCallbacksAndMessages(null);
+        if(subtitles!=null)subtitles.setCues(Collections.emptyList());
         if(video!=null){video.release();video=null;}
         if(textureSurface!=null){textureSurface.release();textureSurface=null;}
     }

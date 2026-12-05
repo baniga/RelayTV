@@ -126,6 +126,13 @@ public final class PlaybackProbe extends Instrumentation {
         if(rate<8 || rate<baselinePictures*0.60)
             throw new AssertionError(step+" visible changes/s="+rate+" baseline="+baselinePictures);
     }
+    private void remoteKey(int key) throws Exception {
+        onUi(()->{
+            screen.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,key));
+            screen.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,key));
+            return null;
+        });
+    }
     private void transitions(String origin,Bundle out) throws Exception {
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
         ArrayList<Channels.Channel> channels=new ArrayList<>();
@@ -142,18 +149,18 @@ public final class PlaybackProbe extends Instrumentation {
         screen=(WatchActivity)startActivitySync(intent);
         moving();assertTrack(out,"firstLive");
         ExoPlayback initial=onUi(this::player);
-        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+        remoteKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
         until(initial::holdsPause,"No native pause");
         long pausedAt=onUi(initial::time);
         SystemClock.sleep(4500);
         if(Math.abs(onUi(initial::time)-pausedAt)>200)throw new AssertionError("Pause advanced");
-        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+        remoteKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
         until(()->player()==initial && initial.time()>pausedAt+400,"Resume replaced live stream or stalled");
         moving();assertTrack(out,"resumedLive");
-        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+        remoteKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
         until(initial::holdsPause,"Second pause failed");
         SystemClock.sleep(21000);
-        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+        remoteKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
         Field live=WatchActivity.class.getDeclaredField("live");live.setAccessible(true);
         until(()->player()!=initial && !live.getBoolean(screen),"Expired pause did not reopen catch-up");
         moving();assertTrack(out,"expiredPause");

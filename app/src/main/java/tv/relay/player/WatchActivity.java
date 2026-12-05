@@ -17,6 +17,7 @@ import static tv.relay.player.Channels.Channel;
 public final class WatchActivity extends Activity {
     private ExoPlayback player;
     private SurfaceView surface;
+    private androidx.media3.ui.SubtitleView subtitles;
     private MediaController controller;
     private Button tracks;
     private long progressAt, measuredAt;
@@ -83,7 +84,8 @@ public final class WatchActivity extends Activity {
         if(token!=null&&LiveSession.current!=null&&token.equals(LiveSession.current.token))session=LiveSession.current;
         FrameLayout root=new FrameLayout(this);surface=new SurfaceView(this);
         AspectRatioFrameLayout frame=new AspectRatioFrameLayout(this);
-        frame.addView(surface,new FrameLayout.LayoutParams(-1,-1));root.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        frame.addView(surface,new FrameLayout.LayoutParams(-1,-1));subtitles=new androidx.media3.ui.SubtitleView(this);subtitles.setUserDefaultStyle();subtitles.setUserDefaultTextSize();
+        frame.addView(subtitles,new FrameLayout.LayoutParams(-1,-1));root.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         surface.setFocusable(true);
         controller=new MediaController(this);
         controller.setMediaPlayer(new Controls());
@@ -276,6 +278,7 @@ public final class WatchActivity extends Activity {
                 playbackFailure(why);
             }
         });
+        player.setSubtitles(subtitles);
         player.open(feed,live?0:position,autoPlay,software,live);
         timer.postDelayed(monitor,1000);
     }
@@ -420,7 +423,8 @@ public final class WatchActivity extends Activity {
     }
     private long livePointMs() {
         long now=System.currentTimeMillis();
-        return liveAnchorWall==0 || player==null ? now :
+        if(player==null)return now;
+        return liveAnchorWall==0 ? now-player.liveOffsetMs() :
                 Math.min(now,liveAnchorWall+Math.max(0,player.time()-liveAnchorMedia));
     }
 
