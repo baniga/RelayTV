@@ -24,7 +24,9 @@ public final class WatchActivity extends Activity {
     private long lastTime;
     private boolean software, picture;
     private VlcPlayback pausedSession;
-    private long liveAnchorWall, liveAnchorMedia, previewAfter;
+    private long liveAnchorWall, liveAnchorMedia, previewAfter, lastInputAt;
+    private int demuxBytes;
+    private boolean retriedInput;
     private final Runnable monitor=this::measure;
     private GuideStrip strip;
     private AlertDialog error;
@@ -235,7 +237,7 @@ public final class WatchActivity extends Activity {
         liveAnchorWall=0;
         if(player!=null){player.close();player=null;}
     }
-    private void playOption(){ startPlayback(false); }
+    private void playOption(){ retriedInput=false;startPlayback(false); }
     private void startPlayback(boolean useSoftware){
         closePlayer();
         if(!active)return;
@@ -251,7 +253,7 @@ public final class WatchActivity extends Activity {
         software=useSoftware;
         feed.putString("decoder",software?"LibVLC · תוכנה":"LibVLC · העדפת חומרה");
         progressAt=measuredAt=SystemClock.elapsedRealtime();
-        previewAfter=measuredAt+15000;
+        previewAfter=measuredAt+15000;lastInputAt=0;demuxBytes=0;
         lastTime=-1;shownBefore=lastShown=lastLost=0;picture=false;
         player=new VlcPlayback(this,surface,null,new VlcPlayback.Events(){
             public void playing(){feed.putString("feedState",autoPlay?"מתנגן":"מושהה");PlaybackSources.update(WatchActivity.this);}
@@ -277,6 +279,9 @@ public final class WatchActivity extends Activity {
         Bundle feed=options.get(index);
         IMedia.Stats stats=player.stats();
         int shown=stats==null?0:stats.displayedPictures;
+        if(stats!=null && stats.demuxReadBytes!=demuxBytes){
+            lastInputAt=now;demuxBytes=stats.demuxReadBytes;
+        }
         long time=player.time();
         boolean audioOnly=player.video!=null&&player.video.isPlaying()&&player.video.getVideoTracksCount()==0&&player.video.getAudioTracksCount()>0;
         boolean progressing=shown>lastShown || (shown==0 && player.outputs()>0 && time>lastTime && time>0);
@@ -302,7 +307,7 @@ public final class WatchActivity extends Activity {
         }
         lastTime=time;lastShown=shown;
         if((live || feed.containsKey("origin") || index+1<options.size()) && player.wantsPlay() && now-progressAt>=22000){
-            if(!software && player.track()!=null && stats!=null && stats.demuxReadBytes>0){
+            if(!software && player.video!=null && player.video.getVideoTracksCount()>0 && lastInputAt>0 && now-lastInputAt<5000){
                 PlaybackSources.videoFailure(this,"ניסיון פענוח בתוכנה לאחר עצירת הווידאו");
                 if(!live)position=player.time();
                 startPlayback(true);
@@ -316,6 +321,11 @@ public final class WatchActivity extends Activity {
         PlaybackSources.videoFailure(this,why);
         if(episodeOriginMs>=0){scrubFailed=true;return;}
         if(index+1<options.size()){advance();return;}
+        if(!retriedInput && !software){
+            retriedInput=true;
+            if(!live && player!=null)position=player.time();
+            startPlayback(false);return;
+        }
         failed=true;
         if(session!=null){strip.error(true);return;}
         error=new AlertDialog.Builder(this).setTitle("הניגון נעצר").setMessage(why)

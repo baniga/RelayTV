@@ -14,6 +14,7 @@ import java.util.concurrent.Callable;
 /** Exercise the normal WatchActivity routes. Only the Telegram network transport is substituted. */
 public final class PlaybackProbe extends Instrumentation {
     private WatchActivity screen;
+    private double baselinePictures;
     private long rangeBytes;
     private long largestOffset;
     @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
@@ -106,7 +107,24 @@ public final class PlaybackProbe extends Instrumentation {
                 throw new AssertionError("Unexpected video format at "+step+" "+t.width+"x"+t.height);
             return t.width+"x"+t.height+"@"+t.frameRateNum+"/"+t.frameRateDen;
         });
-        out.putString(step,format);
+        // Observe the visible surface as well as the stream descriptor. Some
+        // Android direct-output decoders never update VLC's displayed counter.
+        long start=SystemClock.elapsedRealtime();
+        int last=0, changes=0, samples=0;
+        while(SystemClock.elapsedRealtime()-start<3000){
+            int next=picture();
+            if(next!=0){
+                samples++;
+                if(last!=0 && last!=next)changes++;
+                last=next;
+            }
+            SystemClock.sleep(8);
+        }
+        double rate=changes*1000d/(SystemClock.elapsedRealtime()-start);
+        if(step.equals("firstLive"))baselinePictures=rate;
+        out.putString(step,String.format(java.util.Locale.ROOT,"%s, %.1f visible changes/s, %d samples",format,rate,samples));
+        if(rate<8 || rate<baselinePictures*0.60)
+            throw new AssertionError(step+" visible changes/s="+rate+" baseline="+baselinePictures);
     }
     private void transitions(String origin,Bundle out) throws Exception {
         Catalog.Source source=new Catalog.Source();source.url=origin+"list.m3u";
