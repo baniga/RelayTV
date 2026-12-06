@@ -149,42 +149,67 @@ final class TelegramAccount {
         }
         return null;
     }
-    List<Hit> search(Collection<String> terms,int season,int episode) throws IOException {
+    private static final class ScoredHit {
+        final Hit hit;
+        final int score;
+        ScoredHit(Hit hit,int score){this.hit=hit;this.score=score;}
+    }
+    List<Hit> search(Collection<String> terms,Collection<String> titles,int season,int episode) throws IOException {
         if(!ready()) throw new IOException("התחבר ל־Telegram כדי לחפש מקורות.");
-        Map<String,Hit> hits=new LinkedHashMap<>();
+        Map<String,ScoredHit> matches=new LinkedHashMap<>();
+        List<String> queries=TelegramSearch.queries(terms);
+        List<String> aliases=TelegramSearch.queries(titles);
         Map<Long,String> chats=new HashMap<>();
-        for(String term:terms) {
-            if(term.trim().isEmpty()) continue;
-            for(TdApi.SearchMessagesFilter filter:new TdApi.SearchMessagesFilter[]{new TdApi.SearchMessagesFilterVideo(),new TdApi.SearchMessagesFilterDocument()}) {
-                String offset="";
-                for(int page=0;page<3;page++) {
-                    if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-                    TdApi.FoundMessages found=call(new TdApi.SearchMessages(null,term,offset,60,filter,null,0,0));
-                    for(TdApi.Message msg:found.messages) {
-                        if(msg.chatId>=0 || media(msg)==null) continue;
-                        Hit hit;
-                        if(msg.content instanceof TdApi.MessageVideo) {
-                            TdApi.MessageVideo v=(TdApi.MessageVideo)msg.content; hit=new Hit(msg,v.video.fileName,v.caption);
-                        } else {
-                            TdApi.MessageDocument v=(TdApi.MessageDocument)msg.content; hit=new Hit(msg,v.document.fileName,v.caption);
-                        }
-                        if(DiscoveryCatalog.episodeMatches(hit.label+" "+hit.caption,season,episode))
-                            hits.put(msg.chatId+":"+msg.id,hit);
-                    }
-                    if(found.nextOffset==null||found.nextOffset.isEmpty()||found.nextOffset.equals(offset)||hits.size()>=30) break;
-                    offset=found.nextOffset;
-                }
-            }
+        TdApi.SearchMessagesFilter[] filters={new TdApi.SearchMessagesFilterVideo(),new TdApi.SearchMessagesFilterDocument()};
+        for(String term:queries)for(TdApi.SearchMessagesFilter filter:filters)
+            searchPages(term,filter,3,aliases,season,episode,matches);
+        // More targeted episode spellings can find captions buried in broad title results.
+        for(String term:TelegramSearch.episodeQueries(queries,season,episode)){
+            if(matches.size()>=5)break;
+            for(TdApi.SearchMessagesFilter filter:filters)searchPages(term,filter,1,aliases,season,episode,matches);
         }
-        for(Hit hit:hits.values()) {
+        // No wider chat scope: only remove the server-side media filter, then check files locally.
+        if(matches.isEmpty())for(String term:queries)searchPages(term,null,1,aliases,season,episode,matches);
+        List<ScoredHit> ranked=new ArrayList<>(matches.values());
+        ranked.sort((a,b)->Integer.compare(b.score,a.score));
+        List<Hit> hits=new ArrayList<>();
+        for(ScoredHit match:ranked) {
+            if(hits.size()>=TelegramSearch.RESULT_LIMIT)break;
+            hits.add(match.hit);
+        }
+        for(Hit hit:hits) {
             if(!chats.containsKey(hit.chatId)) {
                 if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-                try { chats.put(hit.chatId,call(new TdApi.GetChat(hit.chatId)).title); }
+                try { chats.put(hit.chatId,chats.size()<8?call(new TdApi.GetChat(hit.chatId)).title:"Telegram"); }
                 catch(InterruptedIOException stopped){throw stopped;}
                 catch(IOException unavailable){chats.put(hit.chatId,"Telegram");}
             }
             hit.chat=chats.get(hit.chatId);
         }
-        return new ArrayList<>(hits.values());
+        return hits;
     }
+    private void searchPages(String term,TdApi.SearchMessagesFilter filter,int pages,List<String> aliases,
+            int season,int episode,Map<String,ScoredHit> matches) throws IOException {
+        String offset="";
+        for(int page=0;page<pages;page++){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+            TdApi.FoundMessages found=call(new TdApi.SearchMessages(null,term,offset,60,filter,null,0,0));
+            for(TdApi.Message msg:found.messages){
+                if(msg.chatId>=0||media(msg)==null)continue;
+                Hit hit;
+                if(msg.content instanceof TdApi.MessageVideo){
+                    TdApi.MessageVideo v=(TdApi.MessageVideo)msg.content;
+                    hit=new Hit(msg,v.video.fileName,v.caption);
+                }else{
+                    TdApi.MessageDocument v=(TdApi.MessageDocument)msg.content;
+                    hit=new Hit(msg,v.document.fileName,v.caption);
+                }
+                int score=TelegramSearch.score(hit.label,hit.caption,aliases,season,episode);
+                if(score>0)matches.putIfAbsent(hit.chatId+":"+hit.messageId,new ScoredHit(hit,score));
+            }
+            if(found.nextOffset==null||found.nextOffset.isEmpty()||found.nextOffset.equals(offset))break;
+            offset=found.nextOffset;
+        }
+    }
+
 }

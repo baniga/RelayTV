@@ -479,18 +479,18 @@ public final class DiscoveryActivity extends Activity {
     private void searchTitle(Bundle target){
         String name=target.getString("name");
         LinkedHashSet<String> terms=new LinkedHashSet<>(Arrays.asList(name,target.getString("original","")));terms.remove("");
-        results(name,terms,target.getInt("season"),target.getInt("episode"));
+        results(name,terms,terms,target.getInt("season"),target.getInt("episode"));
     }
-    private void results(String name,Collection<String> terms,int season,int episode){
+    private void results(String name,Collection<String> terms,Collection<String> titles,int season,int episode){
         Page p=new Page(season<0?name:name+" · עונה "+season+" · פרק "+episode);push(p);
-        load(p,()->telegram.search(terms,season,episode),hits->{
+        load(p,()->telegram.search(terms,titles,season,episode),hits->{
             p.note=hits.isEmpty()?"לא נמצאו קובצי וידאו תואמים בקבוצות ובערוצים שלך.":"בחר מקור לצפייה";
             for(TelegramAccount.Hit hit:hits){
                 String file=hit.label.isEmpty()?hit.caption:hit.label;
                 p.add(file.isEmpty()?name:file,hit.chat,()->play(name,hit));
             }
             p.add("שינוי מילות החיפוש","",()->input("מילות חיפוש בטלגרם","שם חלופי או שם קובץ",false,
-                    query->results(name,Collections.singleton(query.trim()),season,episode)));
+                    query->results(name,Collections.singleton(query.trim()),titles,season,episode)));
         });
     }
     private void play(String name,TelegramAccount.Hit hit){
